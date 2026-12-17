@@ -1,0 +1,56 @@
+name: Build and Release Windows Executable
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run unit tests
+        run: |
+          python -m unittest discover -s tests -v
+
+      - name: Build CircleToSearch.exe
+        run: |
+          pyinstaller --noconfirm --clean --onefile --windowed `
+            --name "CircleToSearch" `
+            --hidden-import "pynput.keyboard._win32" `
+            --hidden-import "pynput.mouse._win32" `
+            --hidden-import "pystray._win32" `
+            main.py
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Circle to Search ${{ github.ref_name }}"
+          body: |
+            Zero-API "Circle to Search" desktop utility for Windows by Shantanu.
+
+            ### Quick Install
+            1. Download **`CircleToSearch.exe`** below and run it — press **`Alt + S`** anytime to search with Google Lens, Yandex Images, or Gemini Web.
+            2. Auto-startup on Windows sign-in is enabled automatically (configurable in **Settings** via the System Tray icon).
+          files: |
+            dist/CircleToSearch.exe
+            install.bat
+            install.ps1

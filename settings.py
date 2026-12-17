@@ -1,0 +1,526 @@
+"""Configuration persistence, hotkey parsing, and lightweight Settings UI."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Optional
+
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QKeySequence
+from PyQt6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+DEFAULT_HOTKEY = "Alt+S"
+VALID_ENGINES = ("google_lens", "yandex_images")
+VALID_MODES = ("rectangle", "lasso")
+
+MODIFIER_ORDER = ("Ctrl", "Alt", "Shift", "Win")
+MODIFIER_ALIASES = {
+    "ctrl": "Ctrl",
+    "control": "Ctrl",
+    "alt": "Alt",
+    "shift": "Shift",
+    "win": "Win",
+    "super": "Win",
+    "cmd": "Win",
+    "meta": "Win",
+}
+PYNPUT_MODIFIERS = {
+    "Ctrl": "<ctrl>",
+    "Alt": "<alt>",
+    "Shift": "<shift>",
+    "Win": "<cmd>",
+}
+PYNPUT_SPECIAL_KEYS = {
+    "space": "<space>",
+    "enter": "<enter>",
+    "return": "<enter>",
+    "tab": "<tab>",
+    "esc": "<esc>",
+    "escape": "<esc>",
+    "backspace": "<backspace>",
+    "delete": "<delete>",
+    "insert": "<insert>",
+    "home": "<home>",
+    "end": "<end>",
+    "pageup": "<page_up>",
+    "pagedown": "<page_down>",
+    "up": "<up>",
+    "down": "<down>",
+    "left": "<left>",
+    "right": "<right>",
+    "print": "<print_screen>",
+    "prtsc": "<print_screen>",
+}
+
+
+def get_config_dir() -> Path:
+    """Return the per-user configuration directory."""
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        return Path(appdata) / "CircleToSearch"
+    return Path.home() / ".circle_to_search"
+
+
+def get_default_save_dir() -> str:
+    """Return the default folder for saved captures."""
+    pictures = Path.home() / "Pictures"
+    if pictures.exists():
+        return str(pictures / "CircleToSearch")
+    return str(Path.home() / "CircleToSearch")
+
+
+def normalize_hotkey(hotkey: str) -> str:
+    """Normalize a human-readable hotkey like 'alt+s' into 'Alt+S'."""
+    if not hotkey or not isinstance(hotkey, str):
+        return DEFAULT_HOTKEY
+
+    parts = [p.strip() for p in hotkey.replace("<", "").replace(">", "").split("+") if p.strip()]
+    modifiers: list[str] = []
+    key_part: Optional[str] = None
+
+    for part in parts:
+        low = part.lower()
+        if low in MODIFIER_ALIASES:
+            canon = MODIFIER_ALIASES[low]
+            if canon not in modifiers:
+                modifiers.append(canon)
+        else:
+            key_part = part
+
+    if not modifiers or not key_part:
+        return DEFAULT_HOTKEY
+
+    ordered_mods = [m for m in MODIFIER_ORDER if m in modifiers]
+    # Preserve function keys (F1-F12) and single characters cleanly
+    if len(key_part) == 1:
+        key_display = key_part.upper()
+    elif key_part.lower().startswith("f") and key_part[1:].isdigit():
+        key_display = key_part.upper()
+    else:
+        key_display = key_part.capitalize()
+
+    return "+".join([*ordered_mods, key_display])
+
+
+def to_pynput_hotkey(hotkey: str) -> str:
+    """Convert a normalized hotkey ('Alt+S') into pynput syntax ('<alt>+s')."""
+    normalized = normalize_hotkey(hotkey)
+    parts = normalized.split("+")
+    out: list[str] = []
+    for part in parts:
+        if part in PYNPUT_MODIFIERS:
+            out.append(PYNPUT_MODIFIERS[part])
+        else:
+            low = part.lower()
+            if low in PYNPUT_SPECIAL_KEYS:
+                out.append(PYNPUT_SPECIAL_KEYS[low])
+            elif low.startswith("f") and low[1:].isdigit():
+                out.append(f"<{low}>")
+            else:
+                out.append(low)
+    return "+".join(out)
+
+
+STARTUP_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
+STARTUP_VALUE_NAME = "CircleToSearch"
+
+
+def get_startup_command() -> str:
+    """Return the Windows command line used to auto-start Circle to Search."""
+    if getattr(sys, "frozen", False):
+        return f'"{Path(sys.executable).resolve()}"'
+    main_py = (Path(__file__).resolve().parent / "main.py").resolve()
+    exe = Path(sys.executable).resolve()
+    pythonw = exe.with_name("pythonw.exe")
+    runner = pythonw if pythonw.exists() else exe
+    return f'"{runner}" "{main_py}"'
+
+
+def sync_windows_startup(enabled: bool) -> None:
+    """Register or remove Circle to Search in Windows user startup."""
+    if sys.platform != "win32":
+        return
+    import winreg
+
+    try:
+        with winreg.CreateKeyEx(
+            winreg.HKEY_CURRENT_USER,
+            STARTUP_REG_PATH,
+            0,
+            winreg.KEY_SET_VALUE,
+        ) as key:
+            if enabled:
+                winreg.SetValueEx(key, STARTUP_VALUE_NAME, 0, winreg.REG_SZ, get_startup_command())
+            else:
+                try:
+                    winreg.DeleteValue(key, STARTUP_VALUE_NAME)
+                except FileNotFoundError:
+                    pass
+    except OSError:
+        pass
+
+    if not enabled:
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            lnk = Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "Circle to Search.lnk"
+            if lnk.exists():
+                try:
+                    lnk.unlink()
+                except OSError:
+                    pass
+
+
+@dataclass
+class AppSettings:
+    """Serializable application settings."""
+
+    hotkey: str = DEFAULT_HOTKEY
+    default_mode: str = "rectangle"
+    search_engine: str = "google_lens"
+    save_dir: str = ""
+    run_at_startup: bool = True
+
+    def __post_init__(self) -> None:
+        self.hotkey = normalize_hotkey(self.hotkey)
+        if self.default_mode not in VALID_MODES:
+            self.default_mode = "rectangle"
+        if self.search_engine not in VALID_ENGINES:
+            self.search_engine = "google_lens"
+        if not self.save_dir:
+            self.save_dir = get_default_save_dir()
+        self.run_at_startup = bool(self.run_at_startup)
+
+
+class SettingsManager:
+    """Handles reading and writing AppSettings from disk."""
+
+    def __init__(self, config_path: Optional[Path] = None) -> None:
+        self.config_path = config_path or (get_config_dir() / "settings.json")
+        self.settings = self.load()
+
+    def load(self) -> AppSettings:
+        """Load settings from JSON, returning defaults on missing or invalid file."""
+        if not self.config_path.exists():
+            return AppSettings()
+        try:
+            raw = json.loads(self.config_path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                return AppSettings()
+            return AppSettings(
+                hotkey=str(raw.get("hotkey", DEFAULT_HOTKEY)),
+                default_mode=str(raw.get("default_mode", "rectangle")),
+                search_engine=str(raw.get("search_engine", "google_lens")),
+                save_dir=str(raw.get("save_dir", "")),
+                run_at_startup=bool(raw.get("run_at_startup", True)),
+            )
+        except Exception:
+            return AppSettings()
+
+    def save(self, settings: AppSettings) -> None:
+        """Persist settings to disk."""
+        self.settings = AppSettings(**asdict(settings))
+        self.config_path.parent.mkdir(parents=True, exist_ok=True)
+        self.config_path.write_text(
+            json.dumps(asdict(self.settings), indent=2),
+            encoding="utf-8",
+        )
+
+
+class HotkeyRecorderButton(QPushButton):
+    """Button that captures a key combination on click."""
+
+    hotkey_captured = pyqtSignal(str)
+
+    def __init__(self, initial_hotkey: str, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._recording = False
+        self._hotkey = normalize_hotkey(initial_hotkey)
+        self.setText(self._hotkey)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.clicked.connect(self._start_recording)
+
+    def hotkey(self) -> str:
+        """Return currently selected hotkey string."""
+        return self._hotkey
+
+    def set_hotkey(self, hotkey: str) -> None:
+        """Update displayed hotkey without emitting capture signal."""
+        self._recording = False
+        self._hotkey = normalize_hotkey(hotkey)
+        self.setText(self._hotkey)
+
+    def _start_recording(self) -> None:
+        self._recording = True
+        self.setText("Press shortcut keys (e.g. Alt+S)...")
+        self.setFocus()
+
+    def keyPressEvent(self, event) -> None:  # type: ignore[override]
+        if not self._recording:
+            super().keyPressEvent(event)
+            return
+
+        key = event.key()
+        if key == Qt.Key.Key_Escape:
+            self._recording = False
+            self.setText(self._hotkey)
+            return
+
+        # Wait until a non-modifier key is pressed
+        modifier_keys = {
+            Qt.Key.Key_Control,
+            Qt.Key.Key_Shift,
+            Qt.Key.Key_Alt,
+            Qt.Key.Key_AltGr,
+            Qt.Key.Key_Meta,
+        }
+        if key in modifier_keys:
+            return
+
+        mods = event.modifiers()
+        parts: list[str] = []
+        if mods & Qt.KeyboardModifier.ControlModifier:
+            parts.append("Ctrl")
+        if mods & Qt.KeyboardModifier.AltModifier:
+            parts.append("Alt")
+        if mods & Qt.KeyboardModifier.ShiftModifier:
+            parts.append("Shift")
+        if mods & Qt.KeyboardModifier.MetaModifier:
+            parts.append("Win")
+
+        if not parts:
+            # Require at least one modifier so single letters aren't hijacked globally
+            self.setText("Include Ctrl, Alt, or Shift...")
+            return
+
+        key_name = QKeySequence(key).toString()
+        if not key_name:
+            return
+
+        candidate = normalize_hotkey("+".join([*parts, key_name]))
+        self._recording = False
+        self._hotkey = candidate
+        self.setText(candidate)
+        self.hotkey_captured.emit(candidate)
+
+    def focusOutEvent(self, event) -> None:  # type: ignore[override]
+        if self._recording:
+            self._recording = False
+            self.setText(self._hotkey)
+        super().focusOutEvent(event)
+
+
+class SettingsDialog(QDialog):
+    """Lightweight Settings window for hotkey, capture mode, and search engine."""
+
+    settings_saved = pyqtSignal(AppSettings)
+
+    def __init__(self, settings: AppSettings, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Circle to Search — Settings")
+        self.setFixedWidth(440)
+        self.setWindowFlags(
+            self.windowFlags()
+            & ~Qt.WindowType.WindowContextHelpButtonHint
+        )
+        self._initial = settings
+        self._build_ui()
+        self._apply_styles()
+
+    def _build_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 20, 20, 18)
+        layout.setSpacing(14)
+
+        title = QLabel("Circle to Search Settings")
+        title.setObjectName("TitleLabel")
+        subtitle = QLabel("Customize your global capture shortcut and zero-API search target.")
+        subtitle.setObjectName("SubtitleLabel")
+        subtitle.setWordWrap(True)
+        layout.addWidget(title)
+        layout.addWidget(subtitle)
+
+        form = QFormLayout()
+        form.setSpacing(12)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+
+        self.hotkey_btn = HotkeyRecorderButton(self._initial.hotkey, self)
+        form.addRow("Global Hotkey:", self.hotkey_btn)
+
+        self.mode_combo = QComboBox(self)
+        self.mode_combo.addItem("Rectangle Selection", "rectangle")
+        self.mode_combo.addItem("Freehand / Lasso Selection", "lasso")
+        idx = self.mode_combo.findData(self._initial.default_mode)
+        if idx >= 0:
+            self.mode_combo.setCurrentIndex(idx)
+        form.addRow("Default Mode:", self.mode_combo)
+
+        self.engine_combo = QComboBox(self)
+        self.engine_combo.addItem("Google Lens (Web)", "google_lens")
+        self.engine_combo.addItem("Yandex Images (Web)", "yandex_images")
+        e_idx = self.engine_combo.findData(self._initial.search_engine)
+        if e_idx >= 0:
+            self.engine_combo.setCurrentIndex(e_idx)
+        form.addRow("Visual Search:", self.engine_combo)
+
+        save_row = QHBoxLayout()
+        save_row.setSpacing(8)
+        self.save_dir_edit = QLineEdit(self._initial.save_dir, self)
+        browse_btn = QPushButton("Browse", self)
+        browse_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        browse_btn.clicked.connect(self._browse_save_dir)
+        save_row.addWidget(self.save_dir_edit, 1)
+        save_row.addWidget(browse_btn)
+        form.addRow("Save Folder:", save_row)
+
+        self.startup_check = QCheckBox("Start automatically with Windows", self)
+        self.startup_check.setChecked(self._initial.run_at_startup)
+        self.startup_check.setCursor(Qt.CursorShape.PointingHandCursor)
+        form.addRow("", self.startup_check)
+
+        layout.addLayout(form)
+
+        note = QLabel(
+            "Tip: Visual Search uploads only your cropped region anonymously "
+            "to a temporary host (catbox.moe / uguu.se / 0x0.st) with no API keys required."
+        )
+        note.setObjectName("NoteLabel")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+
+        btn_row = QHBoxLayout()
+        reset_btn = QPushButton("Reset Defaults", self)
+        reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        reset_btn.clicked.connect(self._reset_defaults)
+
+        cancel_btn = QPushButton("Cancel", self)
+        cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        cancel_btn.clicked.connect(self.reject)
+
+        save_btn = QPushButton("Save", self)
+        save_btn.setObjectName("PrimaryButton")
+        save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        save_btn.clicked.connect(self._on_save)
+
+        btn_row.addWidget(reset_btn)
+        btn_row.addStretch(1)
+        btn_row.addWidget(cancel_btn)
+        btn_row.addWidget(save_btn)
+        layout.addLayout(btn_row)
+
+    def _apply_styles(self) -> None:
+        self.setStyleSheet(
+            """
+            QDialog {
+                background-color: #14161c;
+                color: #f1f5f9;
+                font-family: "Segoe UI", sans-serif;
+                font-size: 13px;
+            }
+            #TitleLabel {
+                font-size: 17px;
+                font-weight: 600;
+                color: #ffffff;
+            }
+            #SubtitleLabel {
+                color: #94a3b8;
+                font-size: 12px;
+                margin-bottom: 4px;
+            }
+            #NoteLabel {
+                color: #94a3b8;
+                font-size: 11.5px;
+                background-color: #1c202a;
+                border: 1px solid #2a3040;
+                border-radius: 8px;
+                padding: 8px 10px;
+            }
+            QLabel, QCheckBox {
+                color: #e2e8f0;
+                spacing: 8px;
+            }
+            QCheckBox::indicator {
+                width: 16px;
+                height: 16px;
+                border-radius: 4px;
+                border: 1px solid #475569;
+                background-color: #1e222d;
+            }
+            QCheckBox::indicator:checked {
+                background-color: #3b82f6;
+                border-color: #60a5fa;
+            }
+            QLineEdit, QComboBox, QPushButton {
+                background-color: #1e222d;
+                color: #f8fafc;
+                border: 1px solid #334155;
+                border-radius: 8px;
+                padding: 6px 10px;
+                min-height: 20px;
+            }
+            QLineEdit:focus, QComboBox:focus, QPushButton:focus {
+                border-color: #60a5fa;
+            }
+            QPushButton:hover {
+                background-color: #272d3b;
+            }
+            #PrimaryButton {
+                background-color: #3b82f6;
+                border-color: #3b82f6;
+                color: #ffffff;
+                font-weight: 600;
+                padding: 6px 18px;
+            }
+            #PrimaryButton:hover {
+                background-color: #2563eb;
+            }
+            """
+        )
+
+    def _browse_save_dir(self) -> None:
+        folder = QFileDialog.getExistingDirectory(
+            self,
+            "Select Default Save Folder",
+            self.save_dir_edit.text() or get_default_save_dir(),
+        )
+        if folder:
+            self.save_dir_edit.setText(folder)
+
+    def _reset_defaults(self) -> None:
+        defaults = AppSettings()
+        self.hotkey_btn.set_hotkey(defaults.hotkey)
+        self.mode_combo.setCurrentIndex(self.mode_combo.findData(defaults.default_mode))
+        self.engine_combo.setCurrentIndex(self.engine_combo.findData(defaults.search_engine))
+        self.save_dir_edit.setText(defaults.save_dir)
+        self.startup_check.setChecked(defaults.run_at_startup)
+
+    def _on_save(self) -> None:
+        hotkey = self.hotkey_btn.hotkey()
+        if not hotkey:
+            QMessageBox.warning(self, "Invalid Hotkey", "Please record a valid hotkey combination.")
+            return
+        updated = AppSettings(
+            hotkey=hotkey,
+            default_mode=str(self.mode_combo.currentData()),
+            search_engine=str(self.engine_combo.currentData()),
+            save_dir=self.save_dir_edit.text().strip() or get_default_save_dir(),
+            run_at_startup=self.startup_check.isChecked(),
+        )
+        self.settings_saved.emit(updated)
+        self.accept()

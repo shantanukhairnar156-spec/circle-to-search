@@ -1,0 +1,8 @@
+PyQt6>=6.6.0
+mss>=9.0.1
+pynput>=1.7.6
+pystray>=0.19.5
+Pillow>=10.0.0
+requests>=2.31.0
+pywin32>=306; sys_platform == "win32"
+pyinstaller>=6.3.0

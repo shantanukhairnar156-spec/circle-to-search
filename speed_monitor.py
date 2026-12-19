@@ -413,12 +413,13 @@ class TaskbarSpeedWidget(QWidget):
             x = geo.x() + geo.width() - w - 10
             y = geo.y() + geo.height() - h - 8
 
+        was_visible = self.isVisible()
         if self.pos() != QPoint(x, y):
             self.move(x, y)
-        if not self.isVisible():
+        if not was_visible:
             self.show()
-        if QApplication.activePopupWidget() is None:
-            self.raise_()
+            if QApplication.activePopupWidget() is None:
+                self.raise_()
 
     def enterEvent(self, event) -> None:  # type: ignore[override]
         self._hovered = True

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import ctypes
 import io
 import os
+import shutil
+import subprocess
 import sys
 import webbrowser
 from pathlib import Path
@@ -27,9 +30,9 @@ class UploadError(RuntimeError):
 
 
 def pil_to_png_bytes(image: Image.Image) -> bytes:
-    """Encode a Pillow Image as PNG bytes."""
+    """Encode a Pillow Image as PNG bytes quickly."""
     buf = io.BytesIO()
-    image.save(buf, format="PNG", optimize=True)
+    image.save(buf, format="PNG", compress_level=3)
     return buf.getvalue()
 
 
@@ -76,17 +79,61 @@ def copy_image_to_clipboard(image: Image.Image) -> None:
         raise RuntimeError("No clipboard backend available (Qt clipboard / win32clipboard).")
 
 
-def open_url_in_browser(url: str) -> None:
-    """Open URL in the user's default browser reliably on Windows."""
-    if QGuiApplication.instance() is not None:
-        if QDesktopServices.openUrl(QUrl(url)):
+def _find_browser_exe(browser: str) -> Optional[str]:
+    """Locate requested browser executable on Windows."""
+    if sys.platform != "win32":
+        return None
+    candidates: dict[str, list[str]] = {
+        "firefox": [
+            r"C:\Program Files\Mozilla Firefox\firefox.exe",
+            r"C:\Program Files (x86)\Mozilla Firefox\firefox.exe",
+        ],
+        "edge": [
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        ],
+        "chrome": [
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            str(Path(os.environ.get("LOCALAPPDATA", "")) / "Google/Chrome/Application/chrome.exe"),
+        ],
+    }
+    exe_names = {"firefox": "firefox.exe", "edge": "msedge.exe", "chrome": "chrome.exe"}
+    if browser in exe_names:
+        found = shutil.which(exe_names[browser])
+        if found:
+            return found
+    for path_str in candidates.get(browser, []):
+        if path_str and Path(path_str).is_file():
+            return path_str
+    return None
+
+
+def open_url_in_browser(url: str, browser: str = "system") -> None:
+    """Open URL in the chosen or default Windows browser without delay."""
+    if browser in ("firefox", "edge", "chrome"):
+        exe = _find_browser_exe(browser)
+        if exe:
+            subprocess.Popen([exe, url], close_fds=True)
             return
+
     if sys.platform == "win32":
+        try:
+            rc = ctypes.windll.shell32.ShellExecuteW(None, "open", url, None, None, 1)
+            if rc > 32:
+                return
+        except Exception:
+            pass
         try:
             os.startfile(url)
             return
         except OSError:
             pass
+
+    if QGuiApplication.instance() is not None:
+        if QDesktopServices.openUrl(QUrl(url)):
+            return
+
     if not webbrowser.open(url, new=2):
         raise RuntimeError(f"Could not open default browser for {url}")
 
@@ -165,19 +212,19 @@ def _upload_quax(png_bytes: bytes, timeout: float) -> str:
     return str(files[0]["url"]).strip()
 
 
-def upload_image_anonymously(png_bytes: bytes, timeout: float = 15.0) -> str:
+def upload_image_anonymously(png_bytes: bytes, timeout: float = 8.0) -> str:
     """Upload PNG bytes to a free temporary host with automatic fallback."""
-    providers: list[tuple[str, Callable[[bytes, float], str]]] = [
-        ("catbox.moe", _upload_catbox),
-        ("uguu.se", _upload_uguu),
-        ("0x0.st", _upload_0x0),
-        ("litterbox.catbox.moe", _upload_litterbox),
-        ("qu.ax", _upload_quax),
+    providers: list[tuple[str, float, Callable[[bytes, float], str]]] = [
+        ("catbox.moe", timeout, _upload_catbox),
+        ("qu.ax", timeout, _upload_quax),
+        ("0x0.st", min(timeout, 4.0), _upload_0x0),
+        ("uguu.se", min(timeout, 4.0), _upload_uguu),
+        ("litterbox.catbox.moe", min(timeout, 4.0), _upload_litterbox),
     ]
     errors: list[str] = []
-    for name, uploader in providers:
+    for name, prov_timeout, uploader in providers:
         try:
-            return uploader(png_bytes, timeout)
+            return uploader(png_bytes, prov_timeout)
         except Exception as exc:
             errors.append(f"{name}: {exc}")
     raise UploadError("All temporary image hosts failed (" + "; ".join(errors) + ")")

@@ -30,6 +30,7 @@ DEFAULT_HOTKEY = "Alt+S"
 VALID_ENGINES = ("google_lens", "yandex_images")
 VALID_MODES = ("rectangle", "lasso")
 VALID_SPEED_UNITS = ("bytes", "bits")
+VALID_BROWSERS = ("system", "firefox", "edge", "chrome")
 
 MODIFIER_ORDER = ("Ctrl", "Alt", "Shift", "Win")
 MODIFIER_ALIASES = {
@@ -200,6 +201,7 @@ class AppSettings:
     show_taskbar_speed: bool = True
     speed_unit: str = "bytes"
     speed_hide_with_taskbar: bool = False
+    browser: str = "system"
 
     def __post_init__(self) -> None:
         self.hotkey = normalize_hotkey(self.hotkey)
@@ -214,6 +216,8 @@ class AppSettings:
         if self.speed_unit not in VALID_SPEED_UNITS:
             self.speed_unit = "bytes"
         self.speed_hide_with_taskbar = bool(self.speed_hide_with_taskbar)
+        if self.browser not in VALID_BROWSERS:
+            self.browser = "system"
 
 
 class SettingsManager:
@@ -240,6 +244,7 @@ class SettingsManager:
                 show_taskbar_speed=bool(raw.get("show_taskbar_speed", True)),
                 speed_unit=str(raw.get("speed_unit", "bytes")),
                 speed_hide_with_taskbar=bool(raw.get("speed_hide_with_taskbar", False)),
+                browser=str(raw.get("browser", "system")),
             )
         except Exception:
             return AppSettings()
@@ -390,6 +395,16 @@ class SettingsDialog(QDialog):
             self.engine_combo.setCurrentIndex(e_idx)
         form.addRow("Visual Search:", self.engine_combo)
 
+        self.browser_combo = QComboBox(self)
+        self.browser_combo.addItem("System Default Browser", "system")
+        self.browser_combo.addItem("Mozilla Firefox", "firefox")
+        self.browser_combo.addItem("Microsoft Edge", "edge")
+        self.browser_combo.addItem("Google Chrome", "chrome")
+        b_idx = self.browser_combo.findData(self._initial.browser)
+        if b_idx >= 0:
+            self.browser_combo.setCurrentIndex(b_idx)
+        form.addRow("Open In Browser:", self.browser_combo)
+
         save_row = QHBoxLayout()
         save_row.setSpacing(8)
         self.save_dir_edit = QLineEdit(self._initial.save_dir, self)
@@ -533,6 +548,7 @@ class SettingsDialog(QDialog):
         self.hotkey_btn.set_hotkey(defaults.hotkey)
         self.mode_combo.setCurrentIndex(self.mode_combo.findData(defaults.default_mode))
         self.engine_combo.setCurrentIndex(self.engine_combo.findData(defaults.search_engine))
+        self.browser_combo.setCurrentIndex(self.browser_combo.findData(defaults.browser))
         self.save_dir_edit.setText(defaults.save_dir)
         self.speed_unit_combo.setCurrentIndex(self.speed_unit_combo.findData(defaults.speed_unit))
         self.speed_check.setChecked(defaults.show_taskbar_speed)
@@ -552,6 +568,7 @@ class SettingsDialog(QDialog):
             show_taskbar_speed=self.speed_check.isChecked(),
             speed_unit=str(self.speed_unit_combo.currentData()),
             speed_hide_with_taskbar=self._initial.speed_hide_with_taskbar,
+            browser=str(self.browser_combo.currentData()),
         )
         self.settings_saved.emit(updated)
         self.accept()

@@ -43,6 +43,7 @@ class SettingsTests(unittest.TestCase):
                 show_taskbar_speed=False,
                 speed_unit="bits",
                 speed_hide_with_taskbar=True,
+                browser="firefox",
             )
             mgr.save(updated)
             reloaded = SettingsManager(cfg).load()
@@ -54,6 +55,7 @@ class SettingsTests(unittest.TestCase):
             self.assertFalse(reloaded.show_taskbar_speed)
             self.assertEqual(reloaded.speed_unit, "bits")
             self.assertTrue(reloaded.speed_hide_with_taskbar)
+            self.assertEqual(reloaded.browser, "firefox")
 
     def test_startup_command(self) -> None:
         cmd = get_startup_command()
@@ -78,16 +80,23 @@ class SearchHandlersTests(unittest.TestCase):
         png_bytes = search_handlers.pil_to_png_bytes(img)
 
         fail_resp = MagicMock()
-        fail_resp.raise_for_status.side_effect = RuntimeError("uguu down")
+        fail_resp.raise_for_status.side_effect = RuntimeError("catbox down")
 
         ok_resp = MagicMock()
         ok_resp.raise_for_status.return_value = None
-        ok_resp.json.return_value = {"files": [{"url": "https://d.uguu.se/test.png"}]}
+        ok_resp.json.return_value = {"files": [{"url": "https://qu.ax/test.png"}]}
 
         with patch("search_handlers.requests.post", side_effect=[fail_resp, ok_resp]) as mocked:
             url = search_handlers.upload_image_anonymously(png_bytes)
-            self.assertEqual(url, "https://d.uguu.se/test.png")
+            self.assertEqual(url, "https://qu.ax/test.png")
             self.assertEqual(mocked.call_count, 2)
+
+    def test_open_url_in_selected_browser(self) -> None:
+        with patch("search_handlers._find_browser_exe", return_value=r"C:\Fake\firefox.exe"), patch(
+            "search_handlers.subprocess.Popen"
+        ) as popen:
+            search_handlers.open_url_in_browser("https://gemini.google.com/app", browser="firefox")
+            popen.assert_called_once_with([r"C:\Fake\firefox.exe", "https://gemini.google.com/app"], close_fds=True)
 
 
 class OverlayMathTests(unittest.TestCase):

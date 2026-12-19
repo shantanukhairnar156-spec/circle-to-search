@@ -998,11 +998,12 @@ class OverlayController(QObject):
         worker.deleteLater()
 
     def _on_visual_search_done(self, search_url: str, _hosted_url: str) -> None:
-        # Close overlay first so the browser comes cleanly to the foreground
-        self.cancel()
+        settings: AppSettings = self._get_settings()
+        # Hide overlay immediately and launch browser before restoring taskbar speed widget
+        self._cancel_internal(defer_finished=True)
         QApplication.processEvents()
         try:
-            open_url_in_browser(search_url)
+            open_url_in_browser(search_url, browser=settings.browser)
         except Exception as exc:
             self._toast.show_message(f"Failed to open browser: {exc}", duration_ms=4500, is_error=True)
             return
@@ -1022,11 +1023,12 @@ class OverlayController(QObject):
         except Exception as exc:
             self._toast.show_message(f"Clipboard copy failed: {exc}", duration_ms=4500, is_error=True)
             return
-        # Close overlay BEFORE opening browser so Edge/Chrome receives foreground focus
-        self.cancel()
+        settings: AppSettings = self._get_settings()
+        # Hide overlay immediately so the launched browser gets foreground focus cleanly
+        self._cancel_internal(defer_finished=True)
         QApplication.processEvents()
         try:
-            open_url_in_browser(GEMINI_WEB_URL)
+            open_url_in_browser(GEMINI_WEB_URL, browser=settings.browser)
         except Exception as exc:
             self._toast.show_message(f"Failed to launch Gemini: {exc}", duration_ms=4500, is_error=True)
             return
@@ -1094,6 +1096,9 @@ class OverlayController(QObject):
 
     def cancel(self) -> None:
         """Close all overlay windows cleanly without disturbing other windows."""
+        self._cancel_internal(defer_finished=False)
+
+    def _cancel_internal(self, defer_finished: bool = False) -> None:
         if self._worker is not None:
             try:
                 self._worker.succeeded.disconnect()
@@ -1115,4 +1120,7 @@ class OverlayController(QObject):
         self._full_image = None
         self.state.reset()
         self.active = False
-        self.capture_finished.emit()
+        if defer_finished:
+            QTimer.singleShot(450, self.capture_finished.emit)
+        else:
+            self.capture_finished.emit()

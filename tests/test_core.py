@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import QApplication
 import search_handlers
 from overlay import MonitorSlice, OverlayController, SelectionState, ToastNotification
 from settings import AppSettings, SettingsManager, get_startup_command, normalize_hotkey, to_pynput_hotkey
+from speed_monitor import TaskbarSpeedWidget, format_data_total, format_speed, get_network_totals
 from tray import create_tray_icon_image
 
 
@@ -31,12 +32,17 @@ class SettingsTests(unittest.TestCase):
             cfg = Path(tmp) / "settings.json"
             mgr = SettingsManager(cfg)
             self.assertTrue(mgr.settings.run_at_startup)
+            self.assertTrue(mgr.settings.show_taskbar_speed)
+            self.assertEqual(mgr.settings.speed_unit, "bytes")
             updated = AppSettings(
                 hotkey="Ctrl+Shift+X",
                 default_mode="lasso",
                 search_engine="yandex_images",
                 save_dir=tmp,
                 run_at_startup=False,
+                show_taskbar_speed=False,
+                speed_unit="bits",
+                speed_hide_with_taskbar=True,
             )
             mgr.save(updated)
             reloaded = SettingsManager(cfg).load()
@@ -45,6 +51,9 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(reloaded.search_engine, "yandex_images")
             self.assertEqual(reloaded.save_dir, tmp)
             self.assertFalse(reloaded.run_at_startup)
+            self.assertFalse(reloaded.show_taskbar_speed)
+            self.assertEqual(reloaded.speed_unit, "bits")
+            self.assertTrue(reloaded.speed_hide_with_taskbar)
 
     def test_startup_command(self) -> None:
         cmd = get_startup_command()
@@ -159,6 +168,43 @@ class OverlayMathTests(unittest.TestCase):
             self.assertEqual(clicked, [True])
         finally:
             toast.close()
+
+
+class SpeedMonitorTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._app = QApplication.instance() or QApplication([])
+
+    def test_format_speed_and_totals(self) -> None:
+        self.assertEqual(format_speed(500, "bytes"), "500 B/s")
+        self.assertEqual(format_speed(1536, "bytes"), "1.5 KB/s")
+        self.assertEqual(format_speed(2 * 1024 * 1024, "bytes"), "2.00 MB/s")
+        self.assertEqual(format_speed(125_000, "bits"), "1.00 Mbps")
+        self.assertEqual(format_data_total(5 * 1024 * 1024), "5.00 MB")
+
+    def test_network_totals_and_widget_sampling(self) -> None:
+        rx, tx, adapters = get_network_totals()
+        self.assertGreaterEqual(rx, 0)
+        self.assertGreaterEqual(tx, 0)
+        self.assertIsInstance(adapters, list)
+
+        samples = iter([
+            (1000, 500, ["Wi-Fi"]),
+            (1000, 500, ["Wi-Fi"]),
+            (1000 + 20480, 500 + 5120, ["Wi-Fi"]),
+        ])
+        widget = TaskbarSpeedWidget(on_metrics_provider=lambda: next(samples))
+        try:
+            widget.set_enabled(True)
+            widget._last_ts -= 1.0
+            widget._sample_network()
+            self.assertGreater(widget._rx_rate, 15000)
+            self.assertGreater(widget._tx_rate, 3500)
+            widget.set_suppressed_for_overlay(True)
+            self.assertFalse(widget.isVisible())
+        finally:
+            widget.set_enabled(False)
+            widget.close()
 
 
 if __name__ == "__main__":

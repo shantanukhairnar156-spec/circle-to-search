@@ -29,6 +29,7 @@ from PyQt6.QtWidgets import (
 DEFAULT_HOTKEY = "Alt+S"
 VALID_ENGINES = ("google_lens", "yandex_images")
 VALID_MODES = ("rectangle", "lasso")
+VALID_SPEED_UNITS = ("bytes", "bits")
 
 MODIFIER_ORDER = ("Ctrl", "Alt", "Shift", "Win")
 MODIFIER_ALIASES = {
@@ -196,6 +197,9 @@ class AppSettings:
     search_engine: str = "google_lens"
     save_dir: str = ""
     run_at_startup: bool = True
+    show_taskbar_speed: bool = True
+    speed_unit: str = "bytes"
+    speed_hide_with_taskbar: bool = False
 
     def __post_init__(self) -> None:
         self.hotkey = normalize_hotkey(self.hotkey)
@@ -206,6 +210,10 @@ class AppSettings:
         if not self.save_dir:
             self.save_dir = get_default_save_dir()
         self.run_at_startup = bool(self.run_at_startup)
+        self.show_taskbar_speed = bool(self.show_taskbar_speed)
+        if self.speed_unit not in VALID_SPEED_UNITS:
+            self.speed_unit = "bytes"
+        self.speed_hide_with_taskbar = bool(self.speed_hide_with_taskbar)
 
 
 class SettingsManager:
@@ -229,6 +237,9 @@ class SettingsManager:
                 search_engine=str(raw.get("search_engine", "google_lens")),
                 save_dir=str(raw.get("save_dir", "")),
                 run_at_startup=bool(raw.get("run_at_startup", True)),
+                show_taskbar_speed=bool(raw.get("show_taskbar_speed", True)),
+                speed_unit=str(raw.get("speed_unit", "bytes")),
+                speed_hide_with_taskbar=bool(raw.get("speed_hide_with_taskbar", False)),
             )
         except Exception:
             return AppSettings()
@@ -389,6 +400,21 @@ class SettingsDialog(QDialog):
         save_row.addWidget(browse_btn)
         form.addRow("Save Folder:", save_row)
 
+        self.speed_unit_combo = QComboBox(self)
+        self.speed_unit_combo.addItem("KB/s & MB/s (Bytes)", "bytes")
+        self.speed_unit_combo.addItem("Kbps & Mbps (Bits)", "bits")
+        u_idx = self.speed_unit_combo.findData(self._initial.speed_unit)
+        if u_idx >= 0:
+            self.speed_unit_combo.setCurrentIndex(u_idx)
+        self.speed_unit_combo.setEnabled(self._initial.show_taskbar_speed)
+        form.addRow("Speed Unit:", self.speed_unit_combo)
+
+        self.speed_check = QCheckBox("Show real-time internet speed in taskbar", self)
+        self.speed_check.setChecked(self._initial.show_taskbar_speed)
+        self.speed_check.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.speed_check.toggled.connect(self.speed_unit_combo.setEnabled)
+        form.addRow("", self.speed_check)
+
         self.startup_check = QCheckBox("Start automatically with Windows", self)
         self.startup_check.setChecked(self._initial.run_at_startup)
         self.startup_check.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -508,6 +534,8 @@ class SettingsDialog(QDialog):
         self.mode_combo.setCurrentIndex(self.mode_combo.findData(defaults.default_mode))
         self.engine_combo.setCurrentIndex(self.engine_combo.findData(defaults.search_engine))
         self.save_dir_edit.setText(defaults.save_dir)
+        self.speed_unit_combo.setCurrentIndex(self.speed_unit_combo.findData(defaults.speed_unit))
+        self.speed_check.setChecked(defaults.show_taskbar_speed)
         self.startup_check.setChecked(defaults.run_at_startup)
 
     def _on_save(self) -> None:
@@ -521,6 +549,9 @@ class SettingsDialog(QDialog):
             search_engine=str(self.engine_combo.currentData()),
             save_dir=self.save_dir_edit.text().strip() or get_default_save_dir(),
             run_at_startup=self.startup_check.isChecked(),
+            show_taskbar_speed=self.speed_check.isChecked(),
+            speed_unit=str(self.speed_unit_combo.currentData()),
+            speed_hide_with_taskbar=self._initial.speed_hide_with_taskbar,
         )
         self.settings_saved.emit(updated)
         self.accept()

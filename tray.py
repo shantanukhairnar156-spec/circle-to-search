@@ -71,10 +71,14 @@ class SystemTrayManager:
         on_capture: Callable[[], None],
         on_settings: Callable[[], None],
         on_exit: Callable[[], None],
+        on_toggle_speed: Optional[Callable[[], None]] = None,
+        is_speed_enabled: Optional[Callable[[], bool]] = None,
     ) -> None:
         self._on_capture = on_capture
         self._on_settings = on_settings
         self._on_exit = on_exit
+        self._on_toggle_speed = on_toggle_speed
+        self._is_speed_enabled = is_speed_enabled
         self._icon: Optional[pystray.Icon] = None
         self._thread: Optional[threading.Thread] = None
         self._hotkey = hotkey
@@ -84,12 +88,25 @@ class SystemTrayManager:
         if self._icon is not None:
             return
 
-        menu = pystray.Menu(
+        items = [
             pystray.MenuItem("Capture Area", lambda _icon, _item: self._on_capture(), default=True),
-            pystray.MenuItem("Settings", lambda _icon, _item: self._on_settings()),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Exit", lambda _icon, _item: self._on_exit()),
+        ]
+        if self._on_toggle_speed is not None and self._is_speed_enabled is not None:
+            items.append(
+                pystray.MenuItem(
+                    "Taskbar Speed Monitor",
+                    lambda _icon, _item: self._on_toggle_speed(),
+                    checked=lambda _item: bool(self._is_speed_enabled()),
+                )
+            )
+        items.extend(
+            [
+                pystray.MenuItem("Settings", lambda _icon, _item: self._on_settings()),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("Exit", lambda _icon, _item: self._on_exit()),
+            ]
         )
+        menu = pystray.Menu(*items)
         self._icon = pystray.Icon(
             name="CircleToSearch",
             icon=create_tray_icon_image(),

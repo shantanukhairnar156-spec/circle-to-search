@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import ctypes
 import sys
 import threading
@@ -13,6 +14,7 @@ from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from overlay import OverlayController, ToastNotification
 from settings import AppSettings, SettingsDialog, SettingsManager, sync_windows_startup, to_pynput_hotkey
+from speed_monitor import TaskbarSpeedWidget
 from tray import SystemTrayManager
 
 
@@ -51,6 +53,7 @@ class AppSignals(QObject):
     capture_requested = pyqtSignal()
     cancel_requested = pyqtSignal()
     settings_requested = pyqtSignal()
+    toggle_speed_requested = pyqtSignal()
     exit_requested = pyqtSignal()
     hotkey_failed = pyqtSignal(str)
 
@@ -128,6 +131,10 @@ class CircleToSearchApp:
         self.toast = ToastNotification()
         self.overlay = OverlayController(lambda: self.settings_mgr.settings, self.toast)
         self._settings_dialog: Optional[SettingsDialog] = None
+        self.speed_monitor = TaskbarSpeedWidget(
+            unit=self.settings_mgr.settings.speed_unit,
+            hide_with_taskbar=self.settings_mgr.settings.speed_hide_with_taskbar,
+        )
 
         self.hotkeys = GlobalHotkeyManager(
             on_trigger=self.signals.capture_requested.emit,
@@ -140,6 +147,8 @@ class CircleToSearchApp:
             on_capture=self.signals.capture_requested.emit,
             on_settings=self.signals.settings_requested.emit,
             on_exit=self.signals.exit_requested.emit,
+            on_toggle_speed=self.signals.toggle_speed_requested.emit,
+            is_speed_enabled=lambda: self.settings_mgr.settings.show_taskbar_speed,
         )
 
         # Ensure queued execution on the Qt main thread
@@ -152,6 +161,9 @@ class CircleToSearchApp:
         self.signals.settings_requested.connect(
             self.open_settings, Qt.ConnectionType.QueuedConnection
         )
+        self.signals.toggle_speed_requested.connect(
+            self._toggle_speed_monitor, Qt.ConnectionType.QueuedConnection
+        )
         self.signals.exit_requested.connect(
             self.shutdown, Qt.ConnectionType.QueuedConnection
         )
@@ -160,12 +172,25 @@ class CircleToSearchApp:
             Qt.ConnectionType.QueuedConnection,
         )
 
+        self.overlay.capture_started.connect(
+            lambda: self.speed_monitor.set_suppressed_for_overlay(True)
+        )
+        self.overlay.capture_finished.connect(
+            lambda: self.speed_monitor.set_suppressed_for_overlay(False)
+        )
+        self.speed_monitor.capture_requested.connect(self.overlay.start_capture)
+        self.speed_monitor.settings_requested.connect(self.open_settings)
+        self.speed_monitor.unit_toggled.connect(self._on_speed_unit_changed)
+        self.speed_monitor.hide_with_taskbar_toggled.connect(self._on_hide_with_taskbar_changed)
+        self.speed_monitor.disable_requested.connect(self._disable_speed_monitor)
+
     def start(self) -> None:
         """Start tray icon, global hotkey listener, and show startup toast."""
         if self.settings_mgr.settings.run_at_startup:
             sync_windows_startup(True)
         self.tray.start()
         self.hotkeys.start(self.settings_mgr.settings.hotkey)
+        self.speed_monitor.set_enabled(self.settings_mgr.settings.show_taskbar_speed)
         self.toast.show_message(
             f"Circle to Search ready • Press {self.settings_mgr.settings.hotkey}",
             duration_ms=2600,
@@ -191,10 +216,37 @@ class CircleToSearchApp:
         sync_windows_startup(updated.run_at_startup)
         self.hotkeys.start(updated.hotkey)
         self.tray.update_hotkey(updated.hotkey)
+        self.speed_monitor.set_unit(updated.speed_unit)
+        self.speed_monitor.set_hide_with_taskbar(updated.speed_hide_with_taskbar)
+        self.speed_monitor.set_enabled(updated.show_taskbar_speed)
         self.toast.show_message(f"Settings saved • Hotkey: {updated.hotkey}")
 
+    def _toggle_speed_monitor(self) -> None:
+        updated = replace(
+            self.settings_mgr.settings,
+            show_taskbar_speed=not self.settings_mgr.settings.show_taskbar_speed,
+        )
+        self.settings_mgr.save(updated)
+        self.speed_monitor.set_enabled(updated.show_taskbar_speed)
+
+    def _disable_speed_monitor(self) -> None:
+        updated = replace(self.settings_mgr.settings, show_taskbar_speed=False)
+        self.settings_mgr.save(updated)
+        self.speed_monitor.set_enabled(False)
+        self.toast.show_message("Taskbar speed monitor hidden (re-enable via tray or Settings)")
+
+    def _on_speed_unit_changed(self, unit: str) -> None:
+        updated = replace(self.settings_mgr.settings, speed_unit=unit)
+        self.settings_mgr.save(updated)
+
+    def _on_hide_with_taskbar_changed(self, hide: bool) -> None:
+        updated = replace(self.settings_mgr.settings, speed_hide_with_taskbar=hide)
+        self.settings_mgr.save(updated)
+        self.speed_monitor.set_hide_with_taskbar(hide)
+
     def shutdown(self) -> None:
-        """Cleanly tear down listeners, overlay, tray icon, and Qt event loop."""
+        """Cleanly tear down listeners, overlay, speed monitor, tray icon, and Qt event loop."""
+        self.speed_monitor.set_enabled(False)
         self.overlay.cancel()
         self.hotkeys.stop()
         self.tray.stop()

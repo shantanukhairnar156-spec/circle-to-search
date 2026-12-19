@@ -726,6 +726,9 @@ class MonitorOverlayWindow(QWidget):
 class OverlayController(QObject):
     """Coordinates multi-monitor capture, selection state, action bar, and handlers."""
 
+    capture_started = pyqtSignal()
+    capture_finished = pyqtSignal()
+
     def __init__(
         self,
         settings_getter,
@@ -762,6 +765,8 @@ class OverlayController(QObject):
 
         settings: AppSettings = self._get_settings()
         self.state = SelectionState(mode=settings.default_mode)
+        self.capture_started.emit()
+        QApplication.processEvents()
 
         mss_cls = getattr(mss, "MSS", mss.mss)
         with mss_cls() as sct:
@@ -775,6 +780,7 @@ class OverlayController(QObject):
         win_rects = _get_windows_monitor_rects()
         screens = QGuiApplication.screens()
         if not screens or self._full_image is None:
+            self.capture_finished.emit()
             return
 
         self._windows = []
@@ -1109,3 +1115,4 @@ class OverlayController(QObject):
         self._full_image = None
         self.state.reset()
         self.active = False
+        self.capture_finished.emit()

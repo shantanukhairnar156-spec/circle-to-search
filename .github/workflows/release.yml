@@ -45,11 +45,16 @@ jobs:
         with:
           name: "Circle to Search ${{ github.ref_name }}"
           body: |
-            Zero-API "Circle to Search" desktop utility for Windows by Shantanu.
+            Zero-API **"Circle to Search"** & **Real-Time Taskbar Internet Speed Monitor** for Windows by **Shantanu**.
+
+            ### What's Included
+            - **Circle to Search (`Alt + S`):** Freeze multi-monitor screens with DPI precision, draw a rectangle or freehand lasso (`Tab`), and search instantly via **Google Lens**, **Yandex Images**, **Ask Gemini** (with slow-internet-friendly `Paste Now` pill), **Copy**, or **Save**.
+            - **Windows Taskbar Speed Monitor:** Android-style live `↑` upload & `↓` download speed display in your taskbar (auto Dark/Light theme, `KB/s & MB/s` or `Kbps & Mbps`, fullscreen hiding).
+            - **Zero-Setup Auto-Startup:** Automatically registers Windows startup on first run (toggle anytime in **Settings**).
 
             ### Quick Install
-            1. Download **`CircleToSearch.exe`** below and run it — press **`Alt + S`** anytime to search with Google Lens, Yandex Images, or Gemini Web.
-            2. Auto-startup on Windows sign-in is enabled automatically (configurable in **Settings** via the System Tray icon).
+            1. Download **`CircleToSearch.exe`** below and run it.
+            2. Press **`Alt + S`** anytime to search, or click the taskbar speed indicator to switch units / open Settings.
           files: |
             dist/CircleToSearch.exe
             install.bat

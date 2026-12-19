@@ -1,8 +1,10 @@
 # Circle to Search for Windows
 
-> **Instant, zero-API "Circle to Search" on Windows — press `Alt + S`, circle or box anything on your screen, and search with Google Lens, Yandex Images, or Gemini Web in one click.**
+> **Instant, zero-API "Circle to Search" & Real-Time Taskbar Internet Speed Monitor for Windows — press `Alt + S` to search anything on screen with Google Lens, Yandex Images, or Gemini Web, and watch live `↑ / ↓` network speeds right in your Windows taskbar.**
 
-Built by **Shantanu** with Python 3.12, PyQt6, and `mss`. Runs silently in your Windows System Tray with multi-monitor high-DPI precision and requires **no API keys**.
+Built by **Shantanu** with Python 3.12, PyQt6, and `mss`. Runs silently in your Windows System Tray with multi-monitor high-DPI precision, automatic Windows startup, and **no API keys required**.
+
+> **Download latest `.exe`:** Grab **`CircleToSearch.exe`** directly from [Releases](https://github.com/shantanukhairnar156-spec/circle-to-search/releases).
 
 ## Features
 - **Zero-API Browser Integration:**

@@ -6,6 +6,7 @@ from dataclasses import replace
 import ctypes
 import sys
 import threading
+import time
 from typing import Callable, Optional
 
 from pynput import keyboard
@@ -51,6 +52,7 @@ class AppSignals(QObject):
     """Thread-safe Qt signal bridge for tray and global hotkey threads."""
 
     capture_requested = pyqtSignal()
+    hotkey_triggered = pyqtSignal()
     cancel_requested = pyqtSignal()
     settings_requested = pyqtSignal()
     toggle_speed_requested = pyqtSignal()
@@ -131,13 +133,14 @@ class CircleToSearchApp:
         self.toast = ToastNotification()
         self.overlay = OverlayController(lambda: self.settings_mgr.settings, self.toast)
         self._settings_dialog: Optional[SettingsDialog] = None
+        self._hotkey_timestamps: list[float] = []
         self.speed_monitor = TaskbarSpeedWidget(
             unit=self.settings_mgr.settings.speed_unit,
             hide_with_taskbar=self.settings_mgr.settings.speed_hide_with_taskbar,
         )
 
         self.hotkeys = GlobalHotkeyManager(
-            on_trigger=self.signals.capture_requested.emit,
+            on_trigger=self.signals.hotkey_triggered.emit,
             on_escape=self.signals.cancel_requested.emit,
             is_overlay_active=lambda: self.overlay.active,
             on_error=self.signals.hotkey_failed.emit,
@@ -154,6 +157,9 @@ class CircleToSearchApp:
         # Ensure queued execution on the Qt main thread
         self.signals.capture_requested.connect(
             self.overlay.start_capture, Qt.ConnectionType.QueuedConnection
+        )
+        self.signals.hotkey_triggered.connect(
+            self._handle_hotkey_press, Qt.ConnectionType.QueuedConnection
         )
         self.signals.cancel_requested.connect(
             self.overlay.cancel, Qt.ConnectionType.QueuedConnection
@@ -221,13 +227,31 @@ class CircleToSearchApp:
         self.speed_monitor.set_enabled(updated.show_taskbar_speed)
         self.toast.show_message(f"Settings saved • Hotkey: {updated.hotkey}")
 
-    def _toggle_speed_monitor(self) -> None:
+    def _handle_hotkey_press(self) -> None:
+        """1x Alt+S opens capture; 3x rapid Alt+S toggles the taskbar speed monitor."""
+        now = time.monotonic()
+        self._hotkey_timestamps = [t for t in self._hotkey_timestamps if now - t <= 1.2]
+        self._hotkey_timestamps.append(now)
+
+        if len(self._hotkey_timestamps) >= 3:
+            self._hotkey_timestamps.clear()
+            if self.overlay.active:
+                self.overlay.cancel()
+            self._toggle_speed_monitor(show_toast=True)
+            return
+
+        self.overlay.start_capture()
+
+    def _toggle_speed_monitor(self, show_toast: bool = False) -> None:
         updated = replace(
             self.settings_mgr.settings,
             show_taskbar_speed=not self.settings_mgr.settings.show_taskbar_speed,
         )
         self.settings_mgr.save(updated)
         self.speed_monitor.set_enabled(updated.show_taskbar_speed)
+        if show_toast:
+            state = "ON" if updated.show_taskbar_speed else "OFF"
+            self.toast.show_message(f"Taskbar Speed Monitor: {state}", duration_ms=2200)
 
     def _disable_speed_monitor(self) -> None:
         updated = replace(self.settings_mgr.settings, show_taskbar_speed=False)

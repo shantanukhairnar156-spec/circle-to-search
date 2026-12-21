@@ -383,6 +383,7 @@ class TaskbarSpeedWidget(QWidget):
         w = self.width()
         h = self.height()
 
+        taskbar_hidden = False
         if shell_rect is not None:
             sl, st, sr, sb = shell_rect
             taskbar_hidden = st >= phys_bottom - 4
@@ -414,12 +415,37 @@ class TaskbarSpeedWidget(QWidget):
             y = geo.y() + geo.height() - h - 8
 
         was_visible = self.isVisible()
-        if self.pos() != QPoint(x, y):
+        moved = self.pos() != QPoint(x, y)
+        if moved:
             self.move(x, y)
         if not was_visible:
             self.show()
-            if QApplication.activePopupWidget() is None:
-                self.raise_()
+        if (not was_visible or moved or (shell_rect is not None and not taskbar_hidden)) and (
+            QApplication.activePopupWidget() is None
+        ):
+            self._ensure_topmost()
+
+    def _ensure_topmost(self) -> None:
+        """Keep the speed pill above Shell_TrayWnd without stealing focus."""
+        if sys.platform == "win32":
+            try:
+                HWND_TOPMOST = -1
+                SWP_NOSIZE = 0x0001
+                SWP_NOMOVE = 0x0002
+                SWP_NOACTIVATE = 0x0010
+                ctypes.windll.user32.SetWindowPos(
+                    int(self.winId()),
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE,
+                )
+                return
+            except Exception:
+                pass
+        self.raise_()
 
     def enterEvent(self, event) -> None:  # type: ignore[override]
         self._hovered = True

@@ -8,13 +8,14 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from PIL import Image
-from PyQt6.QtCore import QRect
-from PyQt6.QtGui import QPixmap
+from PyQt6.QtCore import QRect, QRectF
+from PyQt6.QtGui import QPainter, QPixmap
 from PyQt6.QtWidgets import QApplication
 
+import glass_ui
 import search_handlers
 from overlay import MonitorSlice, OverlayController, SelectionState, ToastNotification
-from settings import AppSettings, SettingsManager, get_startup_command, normalize_hotkey, to_pynput_hotkey
+from settings import AppSettings, SettingsDialog, SettingsManager, get_startup_command, normalize_hotkey, to_pynput_hotkey
 from speed_monitor import TaskbarSpeedWidget, format_data_total, format_speed, get_network_totals
 from tray import create_tray_icon_image
 
@@ -214,6 +215,35 @@ class SpeedMonitorTests(unittest.TestCase):
         finally:
             widget.set_enabled(False)
             widget.close()
+
+
+class LiquidGlassTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._app = QApplication.instance() or QApplication([])
+
+    def test_refracted_glass_backdrop_and_paint(self) -> None:
+        src = Image.new("RGB", (400, 200), color=(35, 110, 230))
+        backdrop = glass_ui.build_refracted_glass_backdrop(src, (40, 20, 240, 70))
+        self.assertIsNotNone(backdrop)
+        self.assertEqual((backdrop.width(), backdrop.height()), (200, 50))
+
+        canvas = QPixmap(220, 64)
+        painter = QPainter(canvas)
+        try:
+            glass_ui.paint_liquid_glass_pill(
+                painter, QRectF(4, 4, 212, 56), radius=24.0, backdrop=backdrop
+            )
+        finally:
+            painter.end()
+
+    def test_settings_dialog_glass_ui(self) -> None:
+        dlg = SettingsDialog(AppSettings())
+        dlg.show()
+        try:
+            self.assertTrue(dlg.isVisible())
+        finally:
+            dlg.close()
 
 
 if __name__ == "__main__":

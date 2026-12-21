@@ -8,9 +8,11 @@ import sys
 import time
 from typing import Callable, Optional
 
-from PyQt6.QtCore import QPoint, QRect, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QPoint, QRect, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QCursor, QFont, QPainter, QPen
 from PyQt6.QtWidgets import QApplication, QMenu, QWidget
+
+from glass_ui import paint_liquid_glass_pill
 
 IF_MAX_STRING_SIZE = 256
 IF_MAX_PHYS_ADDRESS_LENGTH = 32
@@ -468,20 +470,20 @@ class TaskbarSpeedWidget(QWidget):
         menu.setStyleSheet(
             """
             QMenu {
-                background-color: #1c1f28;
-                color: #f1f5f9;
-                border: 1px solid #334155;
-                border-radius: 8px;
-                padding: 4px;
+                background-color: rgba(16, 22, 34, 238);
+                color: #f8fafc;
+                border: 1px solid rgba(255, 255, 255, 55);
+                border-radius: 12px;
+                padding: 6px;
                 font-family: "Segoe UI", sans-serif;
                 font-size: 12px;
             }
             QMenu::item {
                 padding: 6px 14px;
-                border-radius: 5px;
+                border-radius: 7px;
             }
             QMenu::item:selected {
-                background-color: #3b82f6;
+                background-color: rgba(59, 130, 246, 210);
                 color: #ffffff;
             }
             """
@@ -520,20 +522,20 @@ class TaskbarSpeedWidget(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
 
-        rect = self.rect().adjusted(1, 1, -1, -1)
+        rect = QRectF(self.rect()).adjusted(1.0, 1.0, -1.0, -1.0)
         if self._hovered:
-            if self._light_theme:
-                painter.setBrush(QColor(0, 0, 0, 14))
-                painter.setPen(QPen(QColor(0, 0, 0, 22), 1.0))
-            else:
-                painter.setBrush(QColor(255, 255, 255, 20))
-                painter.setPen(QPen(QColor(255, 255, 255, 28), 1.0))
-            painter.drawRoundedRect(rect, 6.0, 6.0)
+            paint_liquid_glass_pill(
+                painter,
+                rect,
+                radius=9.0,
+                tint=QColor(255, 255, 255, 95) if self._light_theme else QColor(20, 28, 44, 155),
+                light_mode=self._light_theme,
+            )
         else:
             # Minimal alpha so Windows hit-testing captures hover and clicks reliably
             painter.setBrush(QColor(0, 0, 0, 1))
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.drawRoundedRect(rect, 6.0, 6.0)
+            painter.drawRoundedRect(rect, 9.0, 9.0)
 
         if self._light_theme:
             up_arrow_color = QColor("#2563EB")

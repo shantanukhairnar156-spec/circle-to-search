@@ -27,6 +27,7 @@ from PyQt6.QtGui import (
     QCursor,
     QFont,
     QKeySequence,
+    QLinearGradient,
     QPainter,
     QPainterPath,
     QPen,
@@ -45,6 +46,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from glass_ui import build_refracted_glass_backdrop, paint_liquid_glass_pill
 from search_handlers import (
     GEMINI_WEB_URL,
     VisualSearchWorker,
@@ -70,6 +72,7 @@ class MonitorSlice:
     logical_rect: QRect
     dpr: float
     pixmap: QPixmap
+    pil_image: Optional[Image.Image] = None
 
     def phys_point_to_local(self, px: float, py: float) -> QPointF:
         """Convert physical virtual-desktop coordinates into widget-local logical coords."""
@@ -169,6 +172,45 @@ def get_physical_cursor_pos() -> Optional[tuple[int, int]]:
     return None
 
 
+class LiquidGlassFrame(QFrame):
+    """Reusable QFrame rendering refracted Liquid Glass with specular rim highlights."""
+
+    def __init__(self, parent: Optional[QWidget] = None, radius: float = 20.0) -> None:
+        super().__init__(parent)
+        self._glass_radius = radius
+        self._backdrop: Optional[QPixmap] = None
+        self._glass_tint = QColor(14, 20, 32, 132)
+
+    def update_backdrop(self, slice_info: MonitorSlice) -> None:
+        """Capture and blur/refract the frozen screen region directly behind this pill."""
+        if slice_info.pil_image is None:
+            self._backdrop = None
+            return
+        g = self.geometry()
+        scale_x = slice_info.phys_w / max(1, slice_info.logical_rect.width())
+        scale_y = slice_info.phys_h / max(1, slice_info.logical_rect.height())
+        crop_phys = (
+            round(g.x() * scale_x),
+            round(g.y() * scale_y),
+            round((g.x() + g.width()) * scale_x),
+            round((g.y() + g.height()) * scale_y),
+        )
+        self._backdrop = build_refracted_glass_backdrop(slice_info.pil_image, crop_phys)
+        self.update()
+
+    def paintEvent(self, _event) -> None:  # type: ignore[override]
+        painter = QPainter(self)
+        rect = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
+        radius = min(self._glass_radius, rect.height() / 2.0)
+        paint_liquid_glass_pill(
+            painter,
+            rect,
+            radius=radius,
+            backdrop=self._backdrop,
+            tint=self._glass_tint,
+        )
+
+
 class ToastNotification(QWidget):
     """Non-intrusive floating pill notification that never steals focus."""
 
@@ -186,10 +228,11 @@ class ToastNotification(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
 
-        self._pill = QFrame(self)
+        self._pill = LiquidGlassFrame(self, radius=20.0)
+        self._pill._glass_tint = QColor(14, 20, 32, 215)
         self._pill.setObjectName("ToastPill")
         pill_layout = QHBoxLayout(self._pill)
-        pill_layout.setContentsMargins(16, 10, 18, 10)
+        pill_layout.setContentsMargins(16, 9, 16, 9)
         pill_layout.setSpacing(10)
 
         self._dot = QLabel("✦", self._pill)
@@ -218,20 +261,19 @@ class ToastNotification(QWidget):
         self._action_callback = None
 
         shadow = QGraphicsDropShadowEffect(self._pill)
-        shadow.setBlurRadius(24)
-        shadow.setOffset(0, 6)
-        shadow.setColor(QColor(0, 0, 0, 150))
+        shadow.setBlurRadius(28)
+        shadow.setOffset(0, 8)
+        shadow.setColor(QColor(0, 0, 0, 165))
         self._pill.setGraphicsEffect(shadow)
 
         self.setStyleSheet(
             """
             #ToastPill {
-                background-color: rgba(20, 23, 30, 244);
-                border: 1px solid rgba(96, 165, 250, 120);
-                border-radius: 20px;
+                background-color: transparent;
+                border: none;
             }
             #ToastIcon {
-                color: #60a5fa;
+                color: #7dd3fc;
                 font-size: 14px;
                 font-weight: 700;
             }
@@ -242,29 +284,30 @@ class ToastNotification(QWidget):
                 font-weight: 500;
             }
             #ToastActionBtn {
-                background-color: #3b82f6;
+                background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(96, 165, 250, 235), stop:1 rgba(37, 99, 235, 235));
                 color: #ffffff;
-                border: 1px solid #60a5fa;
-                border-radius: 12px;
-                padding: 4px 12px;
+                border: 1px solid rgba(191, 219, 254, 165);
+                border-radius: 13px;
+                padding: 4px 13px;
                 font-family: "Segoe UI", sans-serif;
                 font-size: 12px;
                 font-weight: 600;
             }
             #ToastActionBtn:hover {
-                background-color: #2563eb;
+                background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(125, 211, 252, 240), stop:1 rgba(59, 130, 246, 240));
             }
             #ToastCloseBtn {
-                background-color: transparent;
-                color: #94a3b8;
-                border: none;
-                border-radius: 10px;
+                background-color: rgba(255, 255, 255, 18);
+                color: #cbd5e1;
+                border: 1px solid rgba(255, 255, 255, 36);
+                border-radius: 11px;
                 padding: 3px 7px;
                 font-family: "Segoe UI", sans-serif;
                 font-size: 12px;
             }
             #ToastCloseBtn:hover {
-                background-color: rgba(239, 68, 68, 175);
+                background-color: rgba(239, 68, 68, 195);
+                border-color: rgba(254, 202, 202, 160);
                 color: #ffffff;
             }
             """
@@ -346,19 +389,20 @@ class ToastNotification(QWidget):
         self._anim.start()
 
 
-class ModePillWidget(QFrame):
-    """Top-center floating mode toggle bar (Rectangle vs Freehand/Lasso)."""
+class ModePillWidget(LiquidGlassFrame):
+    """Top-center Liquid Glass mode toggle bar (Rectangle vs Freehand/Lasso)."""
 
     mode_selected = pyqtSignal(str)
     cancel_requested = pyqtSignal()
 
     def __init__(self, initial_mode: str, parent: Optional[QWidget] = None) -> None:
-        super().__init__(parent)
+        super().__init__(parent, radius=20.0)
+        self._glass_tint = QColor(14, 20, 34, 122)
         self.setObjectName("ModePill")
         self.setCursor(Qt.CursorShape.ArrowCursor)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 6, 10, 6)
+        layout.setContentsMargins(9, 6, 9, 6)
         layout.setSpacing(6)
 
         self.rect_btn = QPushButton("▢  Rectangle", self)
@@ -371,7 +415,7 @@ class ModePillWidget(QFrame):
         self.lasso_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.lasso_btn.clicked.connect(lambda: self.set_mode("lasso", emit=True))
 
-        sep = QLabel("•  Esc to cancel", self)
+        sep = QLabel("•  Tab: Mode  •  Esc: Cancel", self)
         sep.setObjectName("HintLabel")
 
         close_btn = QPushButton("✕", self)
@@ -385,44 +429,52 @@ class ModePillWidget(QFrame):
         layout.addWidget(sep)
         layout.addWidget(close_btn)
 
+        shadow = QGraphicsDropShadowEffect(self)
+        shadow.setBlurRadius(28)
+        shadow.setOffset(0, 8)
+        shadow.setColor(QColor(0, 0, 0, 145))
+        self.setGraphicsEffect(shadow)
+
         self.setStyleSheet(
             """
             #ModePill {
-                background-color: rgba(18, 20, 26, 225);
-                border: 1px solid rgba(255, 255, 255, 42);
-                border-radius: 18px;
+                background-color: transparent;
+                border: none;
             }
             QPushButton {
-                background-color: transparent;
-                color: #cbd5e1;
-                border: none;
-                border-radius: 12px;
-                padding: 5px 11px;
+                background-color: rgba(255, 255, 255, 14);
+                color: #e2e8f0;
+                border: 1px solid rgba(255, 255, 255, 28);
+                border-radius: 14px;
+                padding: 5px 12px;
                 font-family: "Segoe UI", sans-serif;
                 font-size: 12px;
                 font-weight: 500;
             }
             QPushButton:hover {
-                background-color: rgba(255, 255, 255, 22);
+                background-color: rgba(255, 255, 255, 34);
+                border-color: rgba(255, 255, 255, 72);
                 color: #ffffff;
             }
             QPushButton:checked {
-                background-color: rgba(59, 130, 246, 210);
+                background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(96, 165, 250, 225), stop:1 rgba(37, 99, 235, 225));
+                border: 1px solid rgba(191, 219, 254, 165);
                 color: #ffffff;
                 font-weight: 600;
             }
             #HintLabel {
-                color: #94a3b8;
+                color: rgba(226, 232, 240, 200);
                 font-family: "Segoe UI", sans-serif;
                 font-size: 11.5px;
                 padding: 0 6px;
             }
             #CloseMiniBtn {
-                padding: 4px 8px;
-                color: #94a3b8;
+                padding: 4px 9px;
+                color: #cbd5e1;
             }
             #CloseMiniBtn:hover {
-                background-color: rgba(239, 68, 68, 170);
+                background-color: rgba(239, 68, 68, 195);
+                border-color: rgba(254, 202, 202, 155);
                 color: #ffffff;
             }
             """
@@ -437,8 +489,8 @@ class ModePillWidget(QFrame):
             self.mode_selected.emit(mode)
 
 
-class FloatingActionBar(QFrame):
-    """Sleek floating pill menu shown right below the selected capture box."""
+class FloatingActionBar(LiquidGlassFrame):
+    """Refracted Liquid Glass floating pill menu shown right below the capture box."""
 
     visual_search_clicked = pyqtSignal()
     ask_gemini_clicked = pyqtSignal()
@@ -447,13 +499,14 @@ class FloatingActionBar(QFrame):
     close_clicked = pyqtSignal()
 
     def __init__(self, search_engine: str = "google_lens", parent: Optional[QWidget] = None) -> None:
-        super().__init__(parent)
+        super().__init__(parent, radius=23.0)
+        self._glass_tint = QColor(14, 20, 34, 125)
         self.setObjectName("ActionBar")
         self.setCursor(Qt.CursorShape.ArrowCursor)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 6, 8, 6)
-        layout.setSpacing(6)
+        layout.setContentsMargins(9, 7, 9, 7)
+        layout.setSpacing(7)
 
         engine_label = "Yandex Search" if search_engine == "yandex_images" else "Google Lens"
         self.search_btn = QPushButton(f"🔍  {engine_label}", self)
@@ -491,62 +544,62 @@ class FloatingActionBar(QFrame):
         layout.addWidget(self.close_btn)
 
         shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(28)
-        shadow.setOffset(0, 8)
-        shadow.setColor(QColor(0, 0, 0, 175))
+        shadow.setBlurRadius(32)
+        shadow.setOffset(0, 10)
+        shadow.setColor(QColor(0, 0, 0, 170))
         self.setGraphicsEffect(shadow)
 
         self._default_search_label = f"🔍  {engine_label}"
         self.setStyleSheet(
             """
             #ActionBar {
-                background-color: rgba(20, 22, 29, 240);
-                border: 1px solid rgba(255, 255, 255, 48);
-                border-radius: 22px;
+                background-color: transparent;
+                border: none;
             }
             QPushButton {
-                background-color: rgba(255, 255, 255, 16);
-                color: #f1f5f9;
-                border: 1px solid rgba(255, 255, 255, 18);
-                border-radius: 15px;
-                padding: 7px 13px;
+                background-color: rgba(255, 255, 255, 22);
+                color: #f8fafc;
+                border: 1px solid rgba(255, 255, 255, 52);
+                border-radius: 16px;
+                padding: 7px 14px;
                 font-family: "Segoe UI", sans-serif;
                 font-size: 12.5px;
                 font-weight: 500;
             }
             QPushButton:hover {
-                background-color: rgba(255, 255, 255, 32);
-                border-color: rgba(255, 255, 255, 48);
+                background-color: rgba(255, 255, 255, 44);
+                border-color: rgba(255, 255, 255, 95);
             }
             QPushButton:disabled {
                 opacity: 0.65;
             }
             #PrimaryAction {
-                background-color: #3b82f6;
-                border-color: #60a5fa;
+                background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(96, 165, 250, 232), stop:1 rgba(37, 99, 235, 232));
+                border: 1px solid rgba(191, 219, 254, 175);
                 color: #ffffff;
                 font-weight: 600;
             }
             #PrimaryAction:hover {
-                background-color: #2563eb;
+                background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(125, 211, 252, 240), stop:1 rgba(59, 130, 246, 240));
             }
             #GeminiAction {
-                background-color: rgba(99, 102, 241, 185);
-                border-color: rgba(165, 180, 252, 120);
+                background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(139, 92, 246, 218), stop:1 rgba(79, 70, 229, 225));
+                border: 1px solid rgba(221, 214, 254, 165);
                 color: #ffffff;
                 font-weight: 600;
             }
             #GeminiAction:hover {
-                background-color: rgba(79, 70, 229, 225);
+                background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(167, 139, 250, 235), stop:1 rgba(99, 102, 241, 235));
             }
             #CloseAction {
-                background-color: transparent;
-                border-color: transparent;
-                color: #94a3b8;
+                background-color: rgba(255, 255, 255, 16);
+                border: 1px solid rgba(255, 255, 255, 36);
+                color: #cbd5e1;
                 padding: 7px 10px;
             }
             #CloseAction:hover {
-                background-color: rgba(239, 68, 68, 175);
+                background-color: rgba(239, 68, 68, 195);
+                border-color: rgba(254, 202, 202, 160);
                 color: #ffffff;
             }
             """
@@ -673,18 +726,25 @@ class MonitorOverlayWindow(QWidget):
         selection_path: QPainterPath,
         state: SelectionState,
     ) -> None:
-        # Layered blue + crisp white glow
-        glow_pen = QPen(QColor(59, 130, 246, 85), 8.0)
+        bounds = selection_path.boundingRect()
+        iridescent = QLinearGradient(bounds.topLeft(), bounds.bottomRight())
+        iridescent.setColorAt(0.0, QColor(125, 211, 252, 235))
+        iridescent.setColorAt(0.35, QColor(96, 165, 250, 235))
+        iridescent.setColorAt(0.7, QColor(165, 180, 252, 235))
+        iridescent.setColorAt(1.0, QColor(224, 242, 254, 245))
+
+        # Layered cyan-blue aura + iridescent liquid border + crisp specular inner rim
+        glow_pen = QPen(QColor(56, 189, 248, 72), 10.0)
         glow_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         glow_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.strokePath(selection_path, glow_pen)
 
-        mid_pen = QPen(QColor(66, 133, 244, 215), 3.2)
+        mid_pen = QPen(iridescent, 3.2)
         mid_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         mid_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.strokePath(selection_path, mid_pen)
 
-        core_pen = QPen(QColor(238, 246, 255, 245), 1.4)
+        core_pen = QPen(QColor(255, 255, 255, 245), 1.3)
         core_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         core_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.strokePath(selection_path, core_pen)
@@ -697,29 +757,39 @@ class MonitorOverlayWindow(QWidget):
         br = self.slice_info.phys_point_to_local(bbox[0] + bbox[2], bbox[1] + bbox[3])
         rect = QRectF(tl, br).normalized()
 
+        # Frosted glass corner nodes in rectangle mode
+        if state.mode == "rectangle" and rect.width() >= 24 and rect.height() >= 24:
+            for corner in (rect.topLeft(), rect.topRight(), rect.bottomLeft(), rect.bottomRight()):
+                painter.setPen(QPen(QColor(255, 255, 255, 220), 1.2))
+                painter.setBrush(QColor(96, 165, 250, 220))
+                painter.drawEllipse(corner, 3.5, 3.5)
+
         # Subtle dashed bounding hint when lasso selection is complete
         if state.mode == "lasso" and state.has_selection and not state.dragging:
             dash_pen = QPen(QColor(147, 197, 253, 150), 1.0, Qt.PenStyle.DashLine)
             painter.setPen(dash_pen)
             painter.drawRect(rect)
 
-        # Draw crisp pixel-size badge above selection if visible on this monitor
+        # Draw Liquid Glass pixel-size badge above selection if visible on this monitor
         if rect.intersects(QRectF(self.rect())):
             badge_text = f"{bbox[2]} × {bbox[3]}"
             font = QFont("Segoe UI", 9, QFont.Weight.DemiBold)
             painter.setFont(font)
             fm = painter.fontMetrics()
-            tw = fm.horizontalAdvance(badge_text) + 14
-            th = fm.height() + 6
+            tw = fm.horizontalAdvance(badge_text) + 16
+            th = fm.height() + 8
             bx = max(8.0, min(rect.left(), self.width() - tw - 8.0))
-            by = rect.top() - th - 8.0
+            by = rect.top() - th - 10.0
             if by < 8.0:
-                by = rect.top() + 8.0
+                by = rect.top() + 10.0
             badge_rect = QRectF(bx, by, tw, th)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(18, 20, 26, 210))
-            painter.drawRoundedRect(badge_rect, 6.0, 6.0)
-            painter.setPen(QColor(226, 232, 240))
+            paint_liquid_glass_pill(
+                painter,
+                badge_rect,
+                radius=th / 2.0,
+                tint=QColor(15, 23, 42, 165),
+            )
+            painter.setPen(QColor(248, 250, 252))
             painter.drawText(badge_rect, Qt.AlignmentFlag.AlignCenter, badge_text)
 
 
@@ -823,6 +893,7 @@ class OverlayController(QObject):
                 logical_rect=geo,
                 dpr=dpr_effective,
                 pixmap=pixmap,
+                pil_image=slice_pil,
             )
             win = MonitorOverlayWindow(slice_info, self)
             win.setGeometry(geo)
@@ -840,6 +911,7 @@ class OverlayController(QObject):
             self._mode_pill.cancel_requested.connect(self.cancel)
             px = (primary_win.width() - self._mode_pill.width()) // 2
             self._mode_pill.move(max(12, px), 16)
+            self._mode_pill.update_backdrop(primary_win.slice_info)
             self._mode_pill.show()
 
         self.active = True
@@ -957,6 +1029,7 @@ class OverlayController(QObject):
                 y = target_win.height() - bar_h - margin
 
         bar.move(x, y)
+        bar.update_backdrop(target_win.slice_info)
         bar.show()
         bar.raise_()
         self._action_bar = bar

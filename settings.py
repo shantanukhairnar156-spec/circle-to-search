@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
     QDialog,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -25,6 +26,8 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from glass_ui import apply_windows_mica_backdrop
 
 DEFAULT_HOTKEY = "Alt+S"
 VALID_ENGINES = ("google_lens", "yandex_images")
@@ -350,29 +353,42 @@ class SettingsDialog(QDialog):
     def __init__(self, settings: AppSettings, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Circle to Search — Settings")
-        self.setFixedWidth(440)
+        self.setFixedWidth(460)
         self.setWindowFlags(
             self.windowFlags()
             & ~Qt.WindowType.WindowContextHelpButtonHint
         )
         self._initial = settings
+        self._mica_enabled = False
         self._build_ui()
         self._apply_styles()
 
+    def showEvent(self, event) -> None:  # type: ignore[override]
+        super().showEvent(event)
+        if not self._mica_enabled:
+            if apply_windows_mica_backdrop(self, acrylic=False):
+                self._mica_enabled = True
+                self.setStyleSheet(
+                    self.styleSheet() + "\nQDialog { background-color: transparent; }"
+                )
+
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 18)
+        layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(14)
 
-        title = QLabel("Circle to Search Settings")
+        title = QLabel("Circle to Search")
         title.setObjectName("TitleLabel")
-        subtitle = QLabel("Customize your global capture shortcut and zero-API search target.")
+        subtitle = QLabel("Liquid Glass Preferences • Hotkey, Browser, and Taskbar Speed")
         subtitle.setObjectName("SubtitleLabel")
         subtitle.setWordWrap(True)
         layout.addWidget(title)
         layout.addWidget(subtitle)
 
-        form = QFormLayout()
+        card = QFrame(self)
+        card.setObjectName("GlassCard")
+        form = QFormLayout(card)
+        form.setContentsMargins(16, 16, 16, 16)
         form.setSpacing(12)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
 
@@ -435,7 +451,7 @@ class SettingsDialog(QDialog):
         self.startup_check.setCursor(Qt.CursorShape.PointingHandCursor)
         form.addRow("", self.startup_check)
 
-        layout.addLayout(form)
+        layout.addWidget(card)
 
         note = QLabel(
             "Tip: Visual Search uploads only your cropped region anonymously "
@@ -469,67 +485,81 @@ class SettingsDialog(QDialog):
         self.setStyleSheet(
             """
             QDialog {
-                background-color: #14161c;
+                background-color: #0e1422;
                 color: #f1f5f9;
                 font-family: "Segoe UI", sans-serif;
                 font-size: 13px;
             }
             #TitleLabel {
-                font-size: 17px;
-                font-weight: 600;
+                font-size: 19px;
+                font-weight: 700;
                 color: #ffffff;
             }
             #SubtitleLabel {
-                color: #94a3b8;
+                color: #93c5fd;
                 font-size: 12px;
-                margin-bottom: 4px;
+                margin-bottom: 2px;
+            }
+            #GlassCard {
+                background-color: rgba(255, 255, 255, 13);
+                border: 1px solid rgba(255, 255, 255, 34);
+                border-radius: 16px;
             }
             #NoteLabel {
-                color: #94a3b8;
+                color: #cbd5e1;
                 font-size: 11.5px;
-                background-color: #1c202a;
-                border: 1px solid #2a3040;
-                border-radius: 8px;
-                padding: 8px 10px;
+                background-color: rgba(59, 130, 246, 24);
+                border: 1px solid rgba(147, 197, 253, 55);
+                border-radius: 12px;
+                padding: 9px 12px;
             }
             QLabel, QCheckBox {
                 color: #e2e8f0;
                 spacing: 8px;
+                background-color: transparent;
             }
             QCheckBox::indicator {
-                width: 16px;
-                height: 16px;
-                border-radius: 4px;
-                border: 1px solid #475569;
-                background-color: #1e222d;
+                width: 17px;
+                height: 17px;
+                border-radius: 6px;
+                border: 1px solid rgba(255, 255, 255, 70);
+                background-color: rgba(255, 255, 255, 16);
             }
             QCheckBox::indicator:checked {
-                background-color: #3b82f6;
-                border-color: #60a5fa;
+                background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(96, 165, 250, 235), stop:1 rgba(37, 99, 235, 235));
+                border-color: rgba(191, 219, 254, 180);
             }
             QLineEdit, QComboBox, QPushButton {
-                background-color: #1e222d;
+                background-color: rgba(255, 255, 255, 18);
                 color: #f8fafc;
-                border: 1px solid #334155;
-                border-radius: 8px;
-                padding: 6px 10px;
+                border: 1px solid rgba(255, 255, 255, 42);
+                border-radius: 11px;
+                padding: 6px 12px;
                 min-height: 20px;
             }
+            QComboBox QAbstractItemView {
+                background-color: #161e2e;
+                color: #f8fafc;
+                border: 1px solid rgba(255, 255, 255, 45);
+                selection-background-color: rgba(59, 130, 246, 190);
+            }
             QLineEdit:focus, QComboBox:focus, QPushButton:focus {
-                border-color: #60a5fa;
+                border-color: rgba(125, 211, 252, 180);
             }
             QPushButton:hover {
-                background-color: #272d3b;
+                background-color: rgba(255, 255, 255, 34);
+                border-color: rgba(255, 255, 255, 75);
             }
             #PrimaryButton {
-                background-color: #3b82f6;
-                border-color: #3b82f6;
+                background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(96, 165, 250, 235), stop:1 rgba(37, 99, 235, 235));
+                border: 1px solid rgba(191, 219, 254, 175);
+                border-radius: 13px;
                 color: #ffffff;
                 font-weight: 600;
-                padding: 6px 18px;
+                padding: 7px 22px;
             }
             #PrimaryButton:hover {
-                background-color: #2563eb;
+                background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(125, 211, 252, 245), stop:1 rgba(59, 130, 246, 245));
             }
             """
         )

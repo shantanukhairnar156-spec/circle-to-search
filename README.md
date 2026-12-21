@@ -18,7 +18,8 @@ Built by **Shantanu** with Python 3.12, PyQt6, and `mss`. Runs silently in your 
 
 ## Project Structure
 - `main.py` — Entry point, DPI awareness, single-instance guard, global hotkey listener (`pynput`)
-- `overlay.py` — Multi-monitor frozen overlay, rectangle/lasso selection, floating action bar, toast notifications
+- `overlay.py` — Multi-monitor frozen overlay, rectangle/lasso selection, Liquid Glass floating action bar, toast notifications
+- `glass_ui.py` — Refracted Liquid Glass pill renderer & Windows 11 Mica backdrop helpers
 - `speed_monitor.py` — Native-styled Windows taskbar real-time internet speed widget (`GetIfTable2`)
 - `search_handlers.py` — Temporary image upload + fallback, Google Lens / Yandex URL builder, clipboard & Gemini launcher
 - `settings.py` — JSON configuration persistence and Settings dialog (`%APPDATA%\CircleToSearch\settings.json`)

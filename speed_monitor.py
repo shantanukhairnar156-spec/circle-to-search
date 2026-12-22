@@ -220,7 +220,13 @@ def _is_fullscreen_app_active(screen_phys: tuple[int, int, int, int]) -> bool:
 
     cls_buf = ctypes.create_unicode_buffer(64)
     user32.GetClassNameW(fg, cls_buf, 64)
-    if cls_buf.value in {"Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW"}:
+    if cls_buf.value in {
+        "Shell_TrayWnd",
+        "Shell_SecondaryTrayWnd",
+        "Progman",
+        "WorkerW",
+        "Windows.UI.Core.CoreWindow",
+    }:
         return False
 
     # Normal maximized windows have WS_CAPTION; F11/borderless fullscreen windows do not.
@@ -294,6 +300,7 @@ class TaskbarSpeedWidget(QWidget):
         self._pos_timer = QTimer(self)
         self._pos_timer.setInterval(400)
         self._pos_timer.timeout.connect(self._sync_taskbar_geometry)
+        self._sync_ticks = 0
 
     def set_enabled(self, enabled: bool) -> None:
         """Start or stop live monitoring and show/hide the taskbar widget."""
@@ -307,6 +314,9 @@ class TaskbarSpeedWidget(QWidget):
             self._sample_timer.start()
             self._pos_timer.start()
             self._sync_taskbar_geometry()
+            # Re-sync after Windows Explorer finishes desktop/taskbar boot initialization
+            QTimer.singleShot(2000, self._sync_taskbar_geometry)
+            QTimer.singleShot(5000, self._sync_taskbar_geometry)
         else:
             self._sample_timer.stop()
             self._pos_timer.stop()
@@ -416,15 +426,19 @@ class TaskbarSpeedWidget(QWidget):
             x = geo.x() + geo.width() - w - 10
             y = geo.y() + geo.height() - h - 8
 
+        self._sync_ticks = (self._sync_ticks + 1) % 5
         was_visible = self.isVisible()
         moved = self.pos() != QPoint(x, y)
         if moved:
             self.move(x, y)
         if not was_visible:
             self.show()
-        if (not was_visible or moved or (shell_rect is not None and not taskbar_hidden)) and (
-            QApplication.activePopupWidget() is None
-        ):
+        if (
+            not was_visible
+            or moved
+            or self._sync_ticks == 0
+            or (shell_rect is not None and not taskbar_hidden)
+        ) and (QApplication.activePopupWidget() is None):
             self._ensure_topmost()
 
     def _ensure_topmost(self) -> None:

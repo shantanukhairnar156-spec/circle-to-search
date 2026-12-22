@@ -7,7 +7,7 @@ import ctypes.wintypes as wt
 import sys
 from typing import Optional
 
-from PIL import Image, ImageEnhance, ImageFilter
+from PIL import Image, ImageChops, ImageEnhance, ImageFilter
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtWidgets import QWidget
@@ -24,10 +24,11 @@ def pil_to_qpixmap(image: Image.Image) -> QPixmap:
 def build_refracted_glass_backdrop(
     source_pil: Image.Image,
     crop_phys: tuple[int, int, int, int],
-    blur_radius: float = 13.0,
-    zoom: float = 1.05,
+    blur_radius: float = 6.5,
+    zoom: float = 1.09,
+    chroma_px: int = 2,
 ) -> Optional[QPixmap]:
-    """Sample, gently magnify, saturate, and blur the screen region behind a glass pill."""
+    """Sample, convex-magnify, add chromatic dispersion, and lightly frost the backdrop."""
     x1, y1, x2, y2 = crop_phys
     x1 = max(0, min(source_pil.width - 1, x1))
     y1 = max(0, min(source_pil.height - 1, y1))
@@ -39,7 +40,7 @@ def build_refracted_glass_backdrop(
     if w < 4 or h < 4:
         return None
 
-    # Expand slightly around center when zooming to emulate convex lens refraction
+    # Crop slightly inward around center when zooming to emulate convex lens dome
     if zoom > 1.0:
         inner_w = max(4, int(round(w / zoom)))
         inner_h = max(4, int(round(h / zoom)))
@@ -53,13 +54,21 @@ def build_refracted_glass_backdrop(
     else:
         region = source_pil.crop((x1, y1, x2, y2))
 
-    # Downsample for fast smooth Gaussian blur, then upscale smoothly
+    # Downsample slightly for fast smooth Gaussian blur, boost color, then upscale
     down_w = max(8, w // 2)
     down_h = max(8, h // 2)
-    region = region.resize((down_w, down_h), Image.Resampling.BILINEAR)
-    region = ImageEnhance.Color(region).enhance(1.28)
-    region = region.filter(ImageFilter.GaussianBlur(radius=max(2.0, blur_radius / 2.0)))
+    region = region.resize((down_w, down_h), Image.Resampling.BILINEAR).convert("RGB")
+    region = ImageEnhance.Color(region).enhance(1.42)
+    region = ImageEnhance.Brightness(region).enhance(1.06)
+    region = region.filter(ImageFilter.GaussianBlur(radius=max(1.5, blur_radius / 2.0)))
     region = region.resize((w, h), Image.Resampling.BICUBIC)
+
+    if chroma_px > 0 and w >= 24:
+        r_ch, g_ch, b_ch = region.split()
+        r_ch = ImageChops.offset(r_ch, chroma_px, 0)
+        b_ch = ImageChops.offset(b_ch, -chroma_px, 0)
+        region = Image.merge("RGB", (r_ch, g_ch, b_ch))
+
     return pil_to_qpixmap(region)
 
 
@@ -71,7 +80,7 @@ def paint_liquid_glass_pill(
     tint: Optional[QColor] = None,
     light_mode: bool = False,
 ) -> None:
-    """Paint a refracted Liquid Glass pill with specular dome sheen and rim catchlight."""
+    """Paint a crystal-clear refracted Liquid Glass pill with dome sheen and specular rim."""
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
@@ -85,41 +94,49 @@ def paint_liquid_glass_pill(
     if backdrop is not None and not backdrop.isNull():
         painter.drawPixmap(rect.toRect(), backdrop)
 
-    fill_tint = tint or (QColor(248, 250, 252, 165) if light_mode else QColor(16, 22, 34, 130))
+    fill_tint = tint or (QColor(255, 255, 255, 95) if light_mode else QColor(18, 28, 46, 72))
     painter.fillRect(rect, fill_tint)
 
-    # Top dome specular sheen
-    dome_grad = QLinearGradient(rect.topLeft(), QPointF(rect.left(), rect.top() + rect.height() * 0.6))
+    # Top dome specular sheen (Liquid Glass convex reflection)
+    dome_grad = QLinearGradient(rect.topLeft(), QPointF(rect.left(), rect.top() + rect.height() * 0.56))
     if light_mode:
-        dome_grad.setColorAt(0.0, QColor(255, 255, 255, 130))
-        dome_grad.setColorAt(0.45, QColor(255, 255, 255, 35))
+        dome_grad.setColorAt(0.0, QColor(255, 255, 255, 160))
+        dome_grad.setColorAt(0.42, QColor(255, 255, 255, 48))
         dome_grad.setColorAt(1.0, QColor(255, 255, 255, 0))
     else:
-        dome_grad.setColorAt(0.0, QColor(255, 255, 255, 58))
-        dome_grad.setColorAt(0.45, QColor(224, 242, 254, 16))
+        dome_grad.setColorAt(0.0, QColor(255, 255, 255, 92))
+        dome_grad.setColorAt(0.38, QColor(224, 242, 254, 26))
         dome_grad.setColorAt(1.0, QColor(255, 255, 255, 0))
     painter.fillRect(rect, dome_grad)
 
     # Subtle bottom caustic bounce highlight
-    bounce_grad = QLinearGradient(QPointF(rect.left(), rect.top() + rect.height() * 0.65), rect.bottomLeft())
-    bounce_grad.setColorAt(0.0, QColor(147, 197, 253, 0))
-    bounce_grad.setColorAt(1.0, QColor(147, 197, 253, 30 if not light_mode else 45))
+    bounce_grad = QLinearGradient(QPointF(rect.left(), rect.top() + rect.height() * 0.62), rect.bottomLeft())
+    bounce_grad.setColorAt(0.0, QColor(125, 211, 252, 0))
+    bounce_grad.setColorAt(1.0, QColor(125, 211, 252, 48 if not light_mode else 65))
     painter.fillRect(rect, bounce_grad)
     painter.restore()
 
-    # Specular glass rim border
+    # Crisp inner bevel + outer iridescent glass rim
+    inner_rect = rect.adjusted(1.1, 1.1, -1.1, -1.1)
+    inner_radius = max(1.0, radius - 1.1)
+    inner_path = QPainterPath()
+    inner_path.addRoundedRect(inner_rect, inner_radius, inner_radius)
+    painter.setPen(QPen(QColor(255, 255, 255, 58 if not light_mode else 120), 0.9))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawPath(inner_path)
+
     rim_grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
     if light_mode:
-        rim_grad.setColorAt(0.0, QColor(255, 255, 255, 220))
-        rim_grad.setColorAt(0.5, QColor(148, 163, 184, 95))
-        rim_grad.setColorAt(1.0, QColor(255, 255, 255, 160))
+        rim_grad.setColorAt(0.0, QColor(255, 255, 255, 235))
+        rim_grad.setColorAt(0.5, QColor(148, 163, 184, 115))
+        rim_grad.setColorAt(1.0, QColor(255, 255, 255, 195))
     else:
-        rim_grad.setColorAt(0.0, QColor(255, 255, 255, 165))
-        rim_grad.setColorAt(0.45, QColor(147, 197, 253, 72))
-        rim_grad.setColorAt(1.0, QColor(255, 255, 255, 115))
+        rim_grad.setColorAt(0.0, QColor(255, 255, 255, 210))
+        rim_grad.setColorAt(0.45, QColor(125, 211, 252, 125))
+        rim_grad.setColorAt(0.75, QColor(165, 180, 252, 115))
+        rim_grad.setColorAt(1.0, QColor(255, 255, 255, 175))
 
-    painter.setPen(QPen(rim_grad, 1.25))
-    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.setPen(QPen(rim_grad, 1.4))
     painter.drawPath(path)
     painter.restore()
 

@@ -397,7 +397,7 @@ class ModePillWidget(LiquidGlassFrame):
 
     def __init__(self, initial_mode: str, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent, radius=20.0)
-        self._glass_tint = QColor(14, 20, 34, 122)
+        self._glass_tint = QColor(20, 30, 50, 68)
         self.setObjectName("ModePill")
         self.setCursor(Qt.CursorShape.ArrowCursor)
 
@@ -500,7 +500,7 @@ class FloatingActionBar(LiquidGlassFrame):
 
     def __init__(self, search_engine: str = "google_lens", parent: Optional[QWidget] = None) -> None:
         super().__init__(parent, radius=23.0)
-        self._glass_tint = QColor(14, 20, 34, 125)
+        self._glass_tint = QColor(20, 30, 50, 68)
         self.setObjectName("ActionBar")
         self.setCursor(Qt.CursorShape.ArrowCursor)
 
@@ -557,9 +557,9 @@ class FloatingActionBar(LiquidGlassFrame):
                 border: none;
             }
             QPushButton {
-                background-color: rgba(255, 255, 255, 22);
-                color: #f8fafc;
-                border: 1px solid rgba(255, 255, 255, 52);
+                background-color: rgba(255, 255, 255, 32);
+                color: #ffffff;
+                border: 1px solid rgba(255, 255, 255, 88);
                 border-radius: 16px;
                 padding: 7px 14px;
                 font-family: "Segoe UI", sans-serif;
@@ -567,29 +567,29 @@ class FloatingActionBar(LiquidGlassFrame):
                 font-weight: 500;
             }
             QPushButton:hover {
-                background-color: rgba(255, 255, 255, 44);
-                border-color: rgba(255, 255, 255, 95);
+                background-color: rgba(255, 255, 255, 62);
+                border-color: rgba(255, 255, 255, 145);
             }
             QPushButton:disabled {
                 opacity: 0.65;
             }
             #PrimaryAction {
-                background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(96, 165, 250, 232), stop:1 rgba(37, 99, 235, 232));
-                border: 1px solid rgba(191, 219, 254, 175);
+                background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(125, 211, 252, 185), stop:0.45 rgba(59, 130, 246, 180), stop:1 rgba(37, 99, 235, 195));
+                border: 1px solid rgba(224, 242, 254, 195);
                 color: #ffffff;
                 font-weight: 600;
             }
             #PrimaryAction:hover {
-                background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(125, 211, 252, 240), stop:1 rgba(59, 130, 246, 240));
+                background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(186, 230, 253, 215), stop:1 rgba(59, 130, 246, 215));
             }
             #GeminiAction {
-                background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(139, 92, 246, 218), stop:1 rgba(79, 70, 229, 225));
-                border: 1px solid rgba(221, 214, 254, 165);
+                background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(167, 139, 250, 180), stop:0.45 rgba(124, 58, 237, 175), stop:1 rgba(79, 70, 229, 190));
+                border: 1px solid rgba(237, 233, 254, 185);
                 color: #ffffff;
                 font-weight: 600;
             }
             #GeminiAction:hover {
-                background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(167, 139, 250, 235), stop:1 rgba(99, 102, 241, 235));
+                background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(196, 181, 253, 215), stop:1 rgba(99, 102, 241, 215));
             }
             #CloseAction {
                 background-color: rgba(255, 255, 255, 16);
@@ -717,7 +717,7 @@ class MonitorOverlayWindow(QWidget):
         br = self.slice_info.phys_point_to_local(bbox[0] + bbox[2], bbox[1] + bbox[3])
         rect = QRectF(tl, br).normalized()
         path = QPainterPath()
-        path.addRoundedRect(rect, 4.0, 4.0)
+        path.addRoundedRect(rect, 10.0, 10.0)
         return path
 
     def _draw_glowing_border(

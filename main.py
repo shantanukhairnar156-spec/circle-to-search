@@ -151,7 +151,7 @@ class CircleToSearchApp:
             on_settings=self.signals.settings_requested.emit,
             on_exit=self.signals.exit_requested.emit,
             on_toggle_speed=self.signals.toggle_speed_requested.emit,
-            is_speed_enabled=lambda: self.settings_mgr.settings.show_taskbar_speed,
+            is_speed_enabled=lambda: self.speed_monitor._enabled,
         )
 
         # Ensure queued execution on the Qt main thread
@@ -237,20 +237,23 @@ class CircleToSearchApp:
             self._hotkey_timestamps.clear()
             if self.overlay.active:
                 self.overlay.cancel()
-            self._toggle_speed_monitor(show_toast=True)
+            # Session-only toggle so next PC boot still auto-shows speed if enabled in Settings
+            self._toggle_speed_monitor(show_toast=True, persist=False)
             return
 
         self.overlay.start_capture()
 
-    def _toggle_speed_monitor(self, show_toast: bool = False) -> None:
-        updated = replace(
-            self.settings_mgr.settings,
-            show_taskbar_speed=not self.settings_mgr.settings.show_taskbar_speed,
-        )
-        self.settings_mgr.save(updated)
-        self.speed_monitor.set_enabled(updated.show_taskbar_speed)
+    def _toggle_speed_monitor(self, show_toast: bool = False, persist: bool = True) -> None:
+        new_state = not self.speed_monitor._enabled
+        if persist:
+            updated = replace(
+                self.settings_mgr.settings,
+                show_taskbar_speed=new_state,
+            )
+            self.settings_mgr.save(updated)
+        self.speed_monitor.set_enabled(new_state)
         if show_toast:
-            state = "ON" if updated.show_taskbar_speed else "OFF"
+            state = "ON" if new_state else "OFF"
             self.toast.show_message(f"Taskbar Speed Monitor: {state}", duration_ms=2200)
 
     def _disable_speed_monitor(self) -> None:

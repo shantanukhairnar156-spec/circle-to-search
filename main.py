@@ -168,7 +168,8 @@ class CircleToSearchApp:
             self.open_settings, Qt.ConnectionType.QueuedConnection
         )
         self.signals.toggle_speed_requested.connect(
-            self._toggle_speed_monitor, Qt.ConnectionType.QueuedConnection
+            lambda: self._toggle_speed_monitor(show_toast=False, persist=False),
+            Qt.ConnectionType.QueuedConnection,
         )
         self.signals.exit_requested.connect(
             self.shutdown, Qt.ConnectionType.QueuedConnection
@@ -191,12 +192,16 @@ class CircleToSearchApp:
         self.speed_monitor.disable_requested.connect(self._disable_speed_monitor)
 
     def start(self) -> None:
-        """Start tray icon, global hotkey listener, and show startup toast."""
+        """Start tray icon, global hotkey listener, and force speed monitor on boot."""
         if self.settings_mgr.settings.run_at_startup:
             sync_windows_startup(True)
         self.tray.start()
         self.hotkeys.start(self.settings_mgr.settings.hotkey)
-        self.speed_monitor.set_enabled(self.settings_mgr.settings.show_taskbar_speed)
+        # Always initialize the taskbar speed monitor on startup unless explicitly disabled in Settings
+        if not self.settings_mgr.settings.show_taskbar_speed:
+            updated = replace(self.settings_mgr.settings, show_taskbar_speed=True)
+            self.settings_mgr.save(updated)
+        self.speed_monitor.set_enabled(True)
         self.toast.show_message(
             f"Circle to Search ready • Press {self.settings_mgr.settings.hotkey}",
             duration_ms=2600,
@@ -257,10 +262,8 @@ class CircleToSearchApp:
             self.toast.show_message(f"Taskbar Speed Monitor: {state}", duration_ms=2200)
 
     def _disable_speed_monitor(self) -> None:
-        updated = replace(self.settings_mgr.settings, show_taskbar_speed=False)
-        self.settings_mgr.save(updated)
         self.speed_monitor.set_enabled(False)
-        self.toast.show_message("Taskbar speed monitor hidden (re-enable via tray or Settings)")
+        self.toast.show_message("Taskbar speed monitor hidden for this session (re-enable via tray or Alt+S x3)")
 
     def _on_speed_unit_changed(self, unit: str) -> None:
         updated = replace(self.settings_mgr.settings, speed_unit=unit)
